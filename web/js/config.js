@@ -417,5 +417,16 @@
     Default: 'Standard'
   }
 
-  window.ERA_CONFIG = { types, recipientTypeLabels, propertyLabels }
+  window.ERA_CONFIG = {
+    f,
+    recipientTypeLabels,
+    propertyLabels,
+    modes: {
+      hybrid: {
+        types,
+        sections: ['Empfänger', 'Gruppen', 'Organisation'],
+        logHeader: 'Add-PSSnapin Microsoft.Exchange.Management.PowerShell.RecipientManagement'
+      }
+    }
+  }
 })()

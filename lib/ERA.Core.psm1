@@ -131,21 +131,28 @@ function Initialize-EraCatalog {
     #>
     param(
         [string]$PSSnapin,
-        [string]$Module
+        [string]$Module,
+        [System.Management.Automation.CommandInfo[]]$Commands,
+        [string[]]$Exclude = @()
     )
 
-    if ($PSSnapin) {
+    if ($Commands) {
+        $commands = $Commands
+    }
+    elseif ($PSSnapin) {
         $commands = Get-Command -PSSnapin $PSSnapin -CommandType Cmdlet, Function -ErrorAction Stop
     }
     elseif ($Module) {
         $commands = Get-Command -Module $Module -ErrorAction Stop
     }
     else {
-        throw 'Initialize-EraCatalog: Es muss -PSSnapin oder -Module angegeben werden.'
+        throw 'Initialize-EraCatalog: Es muss -PSSnapin, -Module oder -Commands angegeben werden.'
     }
 
     $script:Catalog = @{}
     foreach ($c in $commands) {
+        if ($Exclude -contains $c.Name) { continue }
+        if ($c.CommandType -notin @('Cmdlet', 'Function')) { continue }
         $script:Catalog[$c.Name] = @{
             Command  = $c
             Metadata = $null   # wird bei Bedarf erzeugt (teuer)
@@ -177,7 +184,7 @@ function Get-EraCatalog {
 
 function Get-EraCommandInfo {
     param([string]$Name)
-    if (-not $script:Catalog.ContainsKey($Name)) {
+    if (-not $script:Catalog -or -not $script:Catalog.ContainsKey($Name)) {
         throw "Das Cmdlet '$Name' ist nicht freigegeben."
     }
     $entry = $script:Catalog[$Name]
@@ -362,7 +369,7 @@ function Invoke-EraCmdlet {
         [string[]]$Select
     )
 
-    if (-not $script:Catalog.ContainsKey($Name)) {
+    if (-not $script:Catalog -or -not $script:Catalog.ContainsKey($Name)) {
         throw "Das Cmdlet '$Name' ist nicht freigegeben."
     }
 
@@ -442,5 +449,13 @@ function Get-EraCommandLog {
     return , @($script:CommandLog.ToArray())
 }
 
+function Clear-EraCatalog {
+    $script:Catalog = $null
+}
+
+function Test-EraCatalog {
+    return [bool]$script:Catalog
+}
+
 Export-ModuleMember -Function Initialize-EraCatalog, Get-EraCatalog, Get-EraCommandInfo, Invoke-EraCmdlet,
-    Get-EraCommandLog, ConvertTo-EraHashtable, ConvertTo-EraObject, Format-EraCommandLine
+    Get-EraCommandLog, Clear-EraCatalog, Test-EraCatalog, ConvertTo-EraHashtable, ConvertTo-EraObject, Format-EraCommandLine
