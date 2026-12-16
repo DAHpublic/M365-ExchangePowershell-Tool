@@ -266,7 +266,7 @@
     main.innerHTML = pageHeader(t('Nachrichtenablaufverfolgung'), t('Verfolgen Sie, was mit einer E-Mail passiert ist: zugestellt, abgelehnt, in Quarantäne oder als Spam gefiltert.')) +
       `<div class="card-f mb-3"><div class="card-body-f pt-3"><div class="row g-3 align-items-end">
         <div class="col-md-6 col-xl-3"><label class="form-label" for="trFrom">${t('Absender')}</label><input class="form-control" id="trFrom" placeholder="*@fabrikam.com" value="${esc(saved.from || '')}"></div>
-        <div class="col-md-6 col-xl-3"><label class="form-label" for="trTo">${t('Empfänger')}</label><input class="form-control" id="trTo" placeholder="anna@contoso.com" value="${esc(saved.to || '')}"></div>
+        <div class="col-md-6 col-xl-3"><label class="form-label" for="trTo">${t('Empfänger (Adresse)')}</label><input class="form-control" id="trTo" placeholder="anna@contoso.com" value="${esc(saved.to || '')}"></div>
         <div class="col-md-6 col-xl-2"><label class="form-label" for="trStart">${t('Von')}</label><input class="form-control" type="datetime-local" id="trStart" value="${esc(saved.start || toLocalInput(new Date(now - 48 * 3600e3)))}"></div>
         <div class="col-md-6 col-xl-2"><label class="form-label" for="trEnd">${t('Bis')}</label><input class="form-control" type="datetime-local" id="trEnd" value="${esc(saved.end || toLocalInput(now))}"></div>
         <div class="col-md-6 col-xl-2"><label class="form-label" for="trStatus">${t('Status')}</label><select class="form-select" id="trStatus"><option value="">${t('Alle')}</option>${['Delivered', 'Failed', 'Pending', 'Quarantined', 'FilteredAsSpam', 'Expanded'].map(s => `<option value="${s}" ${saved.status === s ? 'selected' : ''}>${esc(t(traceStatus[s][0]))}</option>`).join('')}</select></div>
@@ -275,7 +275,7 @@
           <div class="seg me-auto me-xl-0" role="group">${[['1', '1 h'], ['24', '24 h'], ['48', '48 h'], ['168', '7 T'], ['240', '10 T']].map(([h, l]) => `<button data-range="${h}">${esc(t(l))}</button>`).join('')}</div>
           <button class="btn btn-primary" data-search>${icon('search')} ${t('Suchen')}</button></div>
       </div><div class="form-text mt-2">${t('Exchange Online liefert Daten der letzten 90 Tage, höchstens 10 Tage pro Abfrage. Platzhalter * sind bei Adressen erlaubt.')}</div></div></div>
-      <div class="card-f"><div class="table-scroll"><table class="table-f"><thead><tr><th>${t('Empfangen')}</th><th>${t('Absender')}</th><th>${t('Empfänger')}</th><th>${t('Betreff')}</th><th>${t('Status')}</th></tr></thead>
+      <div class="card-f"><div class="table-scroll"><table class="table-f"><thead><tr><th>${t('Empfangen')}</th><th>${t('Absender')}</th><th>${t('Empfänger (Adresse)')}</th><th>${t('Betreff')}</th><th>${t('Status')}</th></tr></thead>
       <tbody data-rows><tr><td colspan="5">${emptyState('navigation', t('Noch keine Suche'), t('Filter setzen und „Suchen“ klicken.'))}</td></tr></tbody></table></div><div class="card-foot" data-foot></div></div>`
 
     let items = []
@@ -317,7 +317,7 @@
       const m = items[+tr.dataset.i]
       const { el } = E.showModal({
         title: m.Subject || t('(kein Betreff)'),
-        body: `<dl class="props mb-3"><dt>${t('Status')}</dt><dd>${statusChip(m.Status)}</dd><dt>${t('Empfangen')}</dt><dd>${fmtDate(m.Received)}</dd><dt>${t('Absender')}</dt><dd>${esc(m.SenderAddress)}</dd><dt>${t('Empfänger')}</dt><dd>${esc(m.RecipientAddress)}</dd>
+        body: `<dl class="props mb-3"><dt>${t('Status')}</dt><dd>${statusChip(m.Status)}</dd><dt>${t('Empfangen')}</dt><dd>${fmtDate(m.Received)}</dd><dt>${t('Absender')}</dt><dd>${esc(m.SenderAddress)}</dd><dt>${t('Empfänger (Adresse)')}</dt><dd>${esc(m.RecipientAddress)}</dd>
           <dt>${t('Größe')}</dt><dd>${esc(formatBytes(m.Size))}</dd><dt>${t('Absender-IP')}</dt><dd class="mono">${esc(m.FromIP || '')}</dd><dt>Message-ID</dt><dd class="mono text-break">${esc(m.MessageId || '')}</dd></dl>
           <h3 class="h6 fw-semibold mb-3">${t('Verlauf')}</h3><div data-detail>${loadingHtml()}</div>`
       })
@@ -677,7 +677,7 @@
     ['MAPIEnabled', 'Outlook für Windows/Mac (MAPI)', 'Klassischer Outlook-Client', 'desktop'],
     ['OutlookMobileEnabled', 'Outlook mobil', 'Outlook für iOS und Android', 'smartphone'],
     ['ActiveSyncEnabled', 'Exchange ActiveSync', 'Native Mail-Apps auf Smartphones', 'sync'],
-    ['EwsEnabled', 'Exchange Web Services (EWS)', 'Ältere Apps und Integrationen; Microsoft schaltet EWS ab 2026 schrittweise ab', 'apps'],
+    ['EwsEnabled', 'Exchange Web Services (EWS)', 'Ältere Apps und Integrationen; Microsoft schaltet EWS in Exchange Online ab Oktober 2026 schrittweise ab (endgültig 2027)', 'apps'],
     ['UniversalOutlookEnabled', 'Mail und Kalender (Windows)', 'Windows-Mail-App bzw. neues Outlook', 'mail'],
     ['PopEnabled', 'POP3', 'Veraltet – nur bei Bedarf aktivieren', 'mail-read'],
     ['ImapEnabled', 'IMAP4', 'Veraltet – nur bei Bedarf aktivieren', 'mail-read']
@@ -800,7 +800,7 @@
     const section = (kind, title, items, ic) => card(title,
       (canAdd ? `<div class="toolbar"><div class="input-group" style="max-width:560px"><input class="form-control" placeholder="${t('Name oder E-Mail-Adresse')}" data-new="${kind}" list="ugList"><button class="btn btn-primary" data-add="${kind}">${icon('user-plus')} ${t('Hinzufügen')}</button></div></div>` : '') +
       `<table class="table-f"><tbody>${items.length ? items.map(m => `<tr><td><div class="who">${avatar(m.DisplayName || m.Name, 'sm')}<div class="t"><div class="n fw-normal">${esc(m.DisplayName || m.Name)}</div><div class="s">${esc(m.PrimarySmtpAddress || '')}</div></div></div></td>
-        <td>${kind === 'Members' && ownerSet.has(m.PrimarySmtpAddress) ? chip(t('Besitzer'), 'accent') : ''}</td>
+        <td>${kind === 'Members' && ownerSet.has(m.PrimarySmtpAddress) ? chip(t('Ist Besitzer'), 'accent') : ''}</td>
         <td class="row-actions">${canRm ? `<button class="btn-icon" data-rm="${esc(m.PrimarySmtpAddress || m.Guid)}" data-kind="${kind}" title="${t('Entfernen')}">${icon('user-minus')}</button>` : ''}</td></tr>`).join('')
         : `<tr><td class="text-center text-secondary-f py-4">${kind === 'Owners' ? t('Die Gruppe hat keine Besitzer.') : t('Die Gruppe hat keine Mitglieder.')}</td></tr>`}</tbody></table>`,
       { icon: ic, sub: String(items.length) })

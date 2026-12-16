@@ -144,7 +144,7 @@
     },
     {
       id: 'users',
-      title: 'Benutzer',
+      title: 'Benutzerkonten',
       noun: 'Benutzer',
       icon: 'user',
       section: 'Empfänger',

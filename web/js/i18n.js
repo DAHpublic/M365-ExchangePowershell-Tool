@@ -628,7 +628,7 @@
     "Exchange ActiveSync": "Exchange ActiveSync",
     "Native Mail-Apps auf Smartphones": "Native mail apps on smartphones",
     "Exchange Web Services (EWS)": "Exchange Web Services (EWS)",
-    "Ältere Apps und Integrationen; Microsoft schaltet EWS ab 2026 schrittweise ab": "Older apps and integrations; Microsoft is retiring EWS gradually from 2026",
+    "Ältere Apps und Integrationen; Microsoft schaltet EWS in Exchange Online ab Oktober 2026 schrittweise ab (endgültig 2027)": "Older apps and integrations; Microsoft is phasing out EWS in Exchange Online from October 2026 (fully in 2027)",
     "Mail und Kalender (Windows)": "Mail and Calendar (Windows)",
     "Windows-Mail-App bzw. neues Outlook": "Windows Mail app or new Outlook",
     "Veraltet – nur bei Bedarf aktivieren": "Legacy – enable only if needed",
@@ -791,6 +791,9 @@
     "48 h": "48 h",
     "7 T": "7 d",
     "10 T": "10 d",
+    "Ist Besitzer": "Owner",
+    "Empfänger (Adresse)": "Recipient",
+    "Benutzerkonten": "User accounts",
     // index.html
     'Beispieldaten – es wird nichts im Active Directory geändert': 'Sample data – nothing is changed in Active Directory',
     'DEMO-MODUS': 'DEMO MODE',
