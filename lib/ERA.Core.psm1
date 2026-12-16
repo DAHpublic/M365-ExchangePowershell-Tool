@@ -382,7 +382,14 @@ function Invoke-EraCmdlet {
             throw "Unbekannter Parameter -$key fuer $Name."
         }
         $value = ConvertTo-EraParameterValue -CmdletName $Name -ParameterName $param.Name -Parameter $param -Value $Parameters[$key]
-        if ($null -eq $value -and $param.ParameterType -ne [string]) { continue }
+        if ($null -eq $value -and $param.ParameterType -ne [string]) {
+            # Explizites null (JSON null) leert eine Eigenschaft, z. B. Set-Mailbox -ForwardingSmtpAddress $null.
+            # Nur fuer Referenz- und Nullable-Typen; leere Zeichenketten werden weiterhin ignoriert.
+            $pt = $param.ParameterType
+            $nullable = (-not $pt.IsValueType) -or ($null -ne [Nullable]::GetUnderlyingType($pt))
+            if ($null -eq $Parameters[$key] -and $nullable -and $pt -ne [System.Management.Automation.SwitchParameter]) { $splat[$param.Name] = $null }
+            continue
+        }
         $splat[$param.Name] = $value
     }
 

@@ -3,41 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Exchange Recipient Admin Center</title>
+  <title>M365 Exchange Tool</title>
   <link rel="icon" href="favicon.ico">
   <link href="vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
   <link href="css/app.css" rel="stylesheet">
 </head>
 <body>
-  <header class="navbar navbar-dark sticky-top bg-dark flex-md-nowrap p-0 shadow app-header">
-    <a class="navbar-brand col-md-3 col-lg-2 me-0 px-3 fs-6 d-flex align-items-center gap-2" href="#/">
-      <i data-feather="mail" class="feather"></i> Exchange Recipient Admin
-    </a>
-    <button class="navbar-toggler d-md-none collapsed me-2" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar" aria-label="Navigation">
-      <span class="navbar-toggler-icon"></span>
-    </button>
-    <div class="d-flex align-items-center gap-3 px-3 ms-auto text-white-50 small">
-      <span id="demoBadge" class="badge text-bg-warning d-none" data-i18n="DEMO-MODUS" data-i18n-title="Beispieldaten – es wird nichts im Active Directory geändert">DEMO-MODUS</span>
-      <span id="who" class="d-none d-sm-inline"></span>
+  <div class="app">
+    <header class="titlebar">
+      <a class="app-title text-decoration-none" href="#/">
+        <span class="app-logo" data-icon="mail:filled"></span>
+        <span>M365 Exchange Tool</span>
+        <span class="sub" id="modeLabel"></span>
+      </a>
+      <span id="statusPill" class="status-pill d-none"><span class="dot"></span><span id="statusText"></span></span>
+      <span id="demoBadge" class="chip chip-warning d-none" data-i18n="DEMO" data-i18n-title="Beispieldaten – es wird nichts in Exchange Online oder im Active Directory geändert">DEMO</span>
+      <div class="titlebar-spacer"></div>
+      <div class="global-search">
+        <span data-icon="search"></span>
+        <input id="globalSearch" type="search" class="form-control" autocomplete="off" data-i18n-placeholder="Empfänger suchen …">
+        <kbd>/</kbd>
+      </div>
+      <div class="titlebar-spacer"></div>
+      <div class="mode-switch" role="radiogroup" id="modeSwitch">
+        <button type="button" role="radio" data-mode="cloud" id="modeCloud"></button>
+        <button type="button" role="radio" data-mode="hybrid" id="modeHybrid"></button>
+      </div>
       <div class="dropdown">
-        <button id="langToggle" class="btn btn-sm btn-outline-light border-0 dropdown-toggle" data-bs-toggle="dropdown" data-i18n-title="Sprache wechseln"><i data-feather="globe" class="feather"></i> <span id="langLabel">EN</span></button>
+        <button id="langToggle" class="btn-icon dropdown-toggle" data-bs-toggle="dropdown" data-i18n-title="Sprache wechseln"><span data-icon="languages"></span></button>
         <ul class="dropdown-menu dropdown-menu-end" id="langMenu"></ul>
       </div>
-      <button id="themeToggle" class="btn btn-sm btn-outline-light border-0" data-i18n-title="Hell/Dunkel umschalten"><i data-feather="moon" class="feather"></i></button>
-      <button id="exitBtn" class="btn btn-sm btn-outline-light"><i data-feather="power" class="feather"></i> <span data-i18n="Beenden">Beenden</span></button>
-    </div>
-  </header>
+      <button id="themeToggle" class="btn-icon" data-i18n-title="Hell/Dunkel umschalten"><span data-icon="moon"></span></button>
+      <button id="exitBtn" class="btn-icon" data-i18n-title="Beenden"><span data-icon="power"></span></button>
+    </header>
 
-  <div class="container-fluid">
-    <div class="row">
-      <nav id="sidebar" class="col-md-3 col-lg-2 d-md-block sidebar collapse">
-        <div class="position-sticky sidebar-sticky pt-3">
-          <div id="sidebarNav"></div>
-          <div class="sidebar-footer small text-body-tertiary px-3 py-3"><span id="version"></span> · <span data-i18n="basiert auf ExchangeRecipientAdmin (MIT)"></span></div>
-        </div>
-      </nav>
-      <main id="main" class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
-        <div class="text-center py-5"><div class="spinner-border text-primary"></div></div>
+    <nav class="sidebar" id="sidebar">
+      <div id="sidebarNav"></div>
+      <div class="sidebar-foot" id="sidebarFoot"></div>
+    </nav>
+
+    <div class="content-host" id="contentHost">
+      <main id="main" class="content">
+        <div class="loading"><div class="spinner-border"></div></div>
       </main>
     </div>
   </div>
@@ -46,9 +53,11 @@
   <div id="toasts" class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 
   <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
-  <script src="vendor/feather/feather.min.js"></script>
+  <script src="vendor/fluent-icons/fluent-icons.js"></script>
   <script src="js/i18n.js"></script>
   <script src="js/config.js"></script>
+  <script src="js/config-cloud.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/cloud.js"></script>
 </body>
 </html>

@@ -67,5 +67,31 @@ Assert 'Protokoll enthaelt nur aendernde/fehlgeschlagene Befehle' {
     $log.Count -gt 0 -and -not ($log | Where-Object { $_.isRead -and $_.ok })
 }
 
+Write-Host 'Cloud-Betrieb (Exchange-Online-Attrappe)'
+Clear-EraCatalog
+Import-Module (Join-Path $root 'demo/MockExchangeOnline.psm1') -Force -Global -DisableNameChecking
+Connect-ExchangeOnline -ShowBanner:$false | Out-Null
+$n = Initialize-EraCatalog -Commands (Get-Command -Module 'MockExchangeOnline') -Exclude @('Connect-ExchangeOnline', 'Disconnect-ExchangeOnline', 'Get-ConnectionInformation')
+Assert 'Cloud-Katalog ohne Anmelde-Cmdlets' { $n -gt 50 -and -not ((Get-EraCatalog) | Where-Object { $_.name -eq 'Connect-ExchangeOnline' }) }
+Assert 'Get-EXOMailbox liefert Postfaecher' {
+    $r = Invoke-EraCmdlet -Name 'Get-EXOMailbox' -Parameters @{ ResultSize = 'Unlimited' }
+    $r.ok -and $r.items.Count -ge 10
+}
+Assert 'Weiterleitung setzen und mit explizitem null wieder entfernen' {
+    $a = Invoke-EraCmdlet -Name 'Set-Mailbox' -Parameters @{ Identity = 'anna.schmidt'; ForwardingSmtpAddress = 'smtp:extern@example.org' }
+    $b = Invoke-EraCmdlet -Name 'Set-Mailbox' -Parameters @{ Identity = 'anna.schmidt'; ForwardingSmtpAddress = $null }
+    $g = Invoke-EraCmdlet -Name 'Get-EXOMailbox' -Parameters @{ Identity = 'anna.schmidt'; Properties = @('ForwardingSmtpAddress') }
+    $a.ok -and $b.ok -and $b.command -like '*-ForwardingSmtpAddress $null*' -and -not $g.items[0].ForwardingSmtpAddress
+}
+Assert 'Vollzugriff gewaehren' {
+    $r = Invoke-EraCmdlet -Name 'Add-MailboxPermission' -Parameters @{ Identity = 'info'; User = 'anna.schmidt'; AccessRights = @('FullAccess'); AutoMapping = $true }
+    $g = Invoke-EraCmdlet -Name 'Get-EXOMailboxPermission' -Parameters @{ Identity = 'info' }
+    $r.ok -and @($g.items | Where-Object { $_.User -like 'anna.schmidt*' }).Count -eq 1
+}
+Assert 'Nachrichtenablaufverfolgung V2 mit Statusfilter' {
+    $r = Invoke-EraCmdlet -Name 'Get-MessageTraceV2' -Parameters @{ Status = @('Failed') }
+    $r.ok -and $r.items.Count -gt 0 -and -not ($r.items | Where-Object { $_.Status -ne 'Failed' })
+}
+
 if ($failed) { Write-Host "$failed Test(s) fehlgeschlagen." -ForegroundColor Red; exit 1 }
 Write-Host 'Alle Tests bestanden.' -ForegroundColor Green

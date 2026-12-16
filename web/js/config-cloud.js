@@ -53,7 +53,25 @@
     UsageLocation: 'Nutzungsstandort',
     MicrosoftOnlineServicesID: 'Anmeldename (UPN)',
     AccountDisabled: 'Anmeldung deaktiviert',
-    Notes: 'Notizen'
+    Notes: 'Notizen',
+    AutoExpandingArchiveEnabled: 'Automatisch erweiterndes Archiv',
+    RetentionHoldEnabled: 'Aufbewahrungssperre',
+    SingleItemRecoveryEnabled: 'Wiederherstellung einzelner Elemente',
+    RetainDeletedItemsFor: 'Gelöschte Elemente aufbewahren',
+    ArchiveStatus: 'Onlinearchiv',
+    MailboxPlan: 'Postfachplan',
+    GrantSendOnBehalfTo: 'Senden im Auftrag',
+    RequireSenderAuthenticationEnabled: 'Nur interne Absender',
+    MessageCopyForSentAsEnabled: 'Kopie bei „Senden als“',
+    MessageCopyForSendOnBehalfEnabled: 'Kopie bei „Senden im Auftrag“',
+    FirstName: 'Vorname',
+    LastName: 'Nachname',
+    Title: 'Position',
+    Company: 'Firma',
+    Manager: 'Vorgesetzte(r)',
+    StreetAddress: 'Straße',
+    PostalCode: 'Postleitzahl',
+    CountryOrRegion: 'Land/Region'
   })
 
   const mailboxTypeChoice = f('__mailboxType', 'Postfachtyp', {
