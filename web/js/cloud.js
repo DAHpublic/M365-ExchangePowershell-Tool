@@ -16,6 +16,9 @@
     return `<div class="card-f ${o.cls || ''}">${title ? `<div class="card-head">${o.icon ? `<span class="icon-tile">${icon(o.icon)}</span>` : ''}<h2>${esc(title)}</h2>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}${o.actions ? `<div class="actions">${o.actions}</div>` : ''}</div>` : ''}${body}</div>`
   }
   const isTrue = v => v === true || v === 'True'
+  // FlowArrow aus dem Design-Dokument: gepunktete Linie mit gleitender Kugel und pendelnder Spitze
+  const flowArrow = () => `<svg class="flow-arrow" viewBox="0 0 84 20" aria-hidden="true"><line class="flow-line" x1="2" x2="70" y1="10" y2="10"/><circle class="flow-dot" cx="4" cy="10" r="3.5"/><g transform="translate(66 0)"><g class="flow-tip"><path d="M3 4 L10 10 L3 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g></g></svg>`
+  const flowRow = (from, to, fromIcon, toIcon) => `<div class="flow-row"><span class="flow-pill" title="${esc(from)}">${icon(fromIcon || 'mail')}${esc(from)}</span>${flowArrow()}<span class="flow-pill target" title="${esc(to)}">${icon(toIcon || 'inbox')}${esc(to)}</span></div>`
   const smtpOf = v => String(v || '').replace(/^smtp:/i, '')
 
   // ================================================================ Anmeldung
@@ -317,7 +320,7 @@
       const m = items[+tr.dataset.i]
       const { el } = E.showModal({
         title: m.Subject || t('(kein Betreff)'),
-        body: `<dl class="props mb-3"><dt>${t('Status')}</dt><dd>${statusChip(m.Status)}</dd><dt>${t('Empfangen')}</dt><dd>${fmtDate(m.Received)}</dd><dt>${t('Absender')}</dt><dd>${esc(m.SenderAddress)}</dd><dt>${t('Empfänger (Adresse)')}</dt><dd>${esc(m.RecipientAddress)}</dd>
+        body: `<div class="mb-3">${flowRow(m.SenderAddress, m.RecipientAddress, 'send', 'inbox')}</div><dl class="props mb-3"><dt>${t('Status')}</dt><dd>${statusChip(m.Status)}</dd><dt>${t('Empfangen')}</dt><dd>${fmtDate(m.Received)}</dd><dt>${t('Absender')}</dt><dd>${esc(m.SenderAddress)}</dd><dt>${t('Empfänger (Adresse)')}</dt><dd>${esc(m.RecipientAddress)}</dd>
           <dt>${t('Größe')}</dt><dd>${esc(formatBytes(m.Size))}</dd><dt>${t('Absender-IP')}</dt><dd class="mono">${esc(m.FromIP || '')}</dd><dt>Message-ID</dt><dd class="mono text-break">${esc(m.MessageId || '')}</dd></dl>
           <h3 class="h6 fw-semibold mb-3">${t('Verlauf')}</h3><div data-detail>${loadingHtml()}</div>`
       })
@@ -622,7 +625,7 @@
     const canSet = has('Set-Mailbox')
     pane.innerHTML = `<div class="d-flex flex-column gap-3">
       ${card(t('Postfachweiterleitung'), `<div class="card-body-f pt-3">
-        ${ext || obj.ForwardingAddress ? `<div class="infobar warning mb-3">${icon('forward')}<div>${t('Eingehende E-Mails werden weitergeleitet an {0}.', `<strong>${esc(ext || obj.ForwardingAddress)}</strong>`)} ${isTrue(obj.DeliverToMailboxAndForward) ? t('Eine Kopie bleibt im Postfach.') : t('Es bleibt keine Kopie im Postfach.')}</div></div>` : `<p class="text-secondary-f small">${t('Für dieses Postfach ist keine Weiterleitung eingerichtet.')}</p>`}
+        ${ext || obj.ForwardingAddress ? `<div class="infobar warning mb-3">${icon('forward')}<div>${t('Eingehende E-Mails werden weitergeleitet an {0}.', `<strong>${esc(ext || obj.ForwardingAddress)}</strong>`)} ${isTrue(obj.DeliverToMailboxAndForward) ? t('Eine Kopie bleibt im Postfach.') : t('Es bleibt keine Kopie im Postfach.')}<div class="mt-2">${flowRow(obj.PrimarySmtpAddress, ext || obj.ForwardingAddress, 'inbox', 'forward')}</div></div></div>` : `<p class="text-secondary-f small">${t('Für dieses Postfach ist keine Weiterleitung eingerichtet.')}</p>`}
         <div class="row g-3 align-items-end">
           <div class="col-md-7"><label class="form-label" for="fwdAddr">${t('Weiterleiten an (E-Mail-Adresse)')}</label><input class="form-control" id="fwdAddr" type="email" placeholder="name@example.com" value="${esc(ext)}" ${canSet ? '' : 'disabled'}></div>
           <div class="col-md-5"><div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" id="fwdKeep" ${obj.DeliverToMailboxAndForward === false ? '' : 'checked'} ${canSet ? '' : 'disabled'}><label class="form-check-label" for="fwdKeep">${t('Kopie im Postfach behalten')}</label></div></div>
