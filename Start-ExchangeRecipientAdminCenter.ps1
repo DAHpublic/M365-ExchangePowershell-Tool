@@ -1,344 +1,260 @@
 <#
-.Synopsis
-Exchange Receipient Management Tools Local Web Server
-.Description
-Starts webserver as powershell process as the current user
-Navigate to the web site to use Exchange Admin Tools
-.Inputs
-None
-.Outputs
-None
-.Example
-Start-ExAdminWeb.ps1
-.Notes
-Based on: WebServer - Version 1.2.2, 2022-01-19
-Based on Author: Markus Scholtes
-Based on: https://github.com/MScholtes/WebServer
-.LINK
+.SYNOPSIS
+    Startet das Exchange Recipient Admin Center (lokale Weboberflaeche).
 
+.DESCRIPTION
+    Startet einen lokalen Webserver (nur localhost) unter dem aktuellen Benutzer und oeffnet
+    die Oberflaeche im Standardbrowser. Ueber die Oberflaeche lassen sich alle Cmdlets des
+    Snap-ins "Microsoft.Exchange.Management.PowerShell.RecipientManagement" (Exchange Server
+    2019 CU12 und neuer, Management Tools) ausfuehren.
+
+    Voraussetzungen (Produktivbetrieb):
+      - Windows PowerShell 5.1
+      - Exchange Server 2019 CU12+ Management Tools
+      - Domain Admin oder Mitglied der Gruppe "Recipient Management EMT"
+        (siehe Add-PermissionForEMT.ps1)
+
+.PARAMETER Port
+    TCP-Port fuer den lokalen Webserver. Standard: zufaelliger Port zwischen 4000 und 9999.
+
+.PARAMETER NoBrowser
+    Browser nicht automatisch oeffnen.
+
+.PARAMETER DemoMode
+    Laedt statt des Exchange-Snap-ins eine Attrappe mit Beispieldaten. Es wird nichts im
+    Active Directory veraendert. Laeuft auch ohne Exchange und unter PowerShell 7.
+
+.EXAMPLE
+    .\Start-ExchangeRecipientAdminCenter.ps1
+
+.EXAMPLE
+    .\Start-ExchangeRecipientAdminCenter.ps1 -DemoMode -Port 8080
+
+.NOTES
+    Basierend auf "Exchange Recipient Admin Center" von Steve Goodman (MIT-Lizenz)
+    https://github.com/spgoodman/ExchangeRecipientAdmin
+    Webserver-Grundgeruest urspruenglich nach https://github.com/MScholtes/WebServer
 #>
+[CmdletBinding()]
+param(
+    [ValidateRange(1024, 65535)][int]$Port = (Get-Random -Minimum 4000 -Maximum 10000),
+    [switch]$NoBrowser,
+    [switch]$DemoMode
+)
 
+$ErrorActionPreference = 'Stop'
+$AppVersion = '2.0.0'
+$SnapinName = 'Microsoft.Exchange.Management.PowerShell.RecipientManagement'
+$WebRoot = Join-Path $PSScriptRoot 'web'
 
-if (!(Get-PSSnapIn Microsoft.Exchange.Management.PowerShell.RecipientManagement -Registered -ErrorAction SilentlyContinue)) {
-	throw "Please install the Exchange 2019 CU12 and above Management Tools-Only install. See: https://docs.microsoft.com/en-us/Exchange/manage-hybrid-exchange-recipients-with-management-tools"
-	break
+Import-Module (Join-Path $PSScriptRoot 'lib/ERA.Core.psm1') -Force
+
+# Windows PowerShell 5.1 serialisiert Arrays sonst teilweise als {"value":[...],"Count":n}
+if ($PSVersionTable.PSEdition -ne 'Core') {
+    Remove-TypeData System.Array -ErrorAction SilentlyContinue
 }
 
-# Load Recipient Management PowerShell Tools
-Add-PSSnapIn Microsoft.Exchange.Management.PowerShell.RecipientManagement
+# --- Cmdlet-Quelle laden ----------------------------------------------------
+if ($DemoMode) {
+    Import-Module (Join-Path $PSScriptRoot 'demo/MockRecipientManagement.psm1') -Force -Global
+    $count = Initialize-EraCatalog -Module 'MockRecipientManagement'
+    $Mode = 'demo'
+}
+else {
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        throw 'Das Exchange-Snap-in laeuft nur unter Windows PowerShell 5.1 (powershell.exe), nicht unter PowerShell 7. Fuer einen Test ohne Exchange: -DemoMode verwenden.'
+    }
+    if (-not (Get-PSSnapin $SnapinName -Registered -ErrorAction SilentlyContinue)) {
+        throw 'Bitte die Exchange Server 2019 CU12 (oder neuer) Management Tools installieren. Siehe: https://learn.microsoft.com/exchange/manage-hybrid-exchange-recipients-with-management-tools'
+    }
+    if (-not (Get-PSSnapin $SnapinName -ErrorAction SilentlyContinue)) {
+        Add-PSSnapin $SnapinName
+    }
+    $count = Initialize-EraCatalog -PSSnapin $SnapinName
+    $Mode = 'live'
+}
 
-# Define webserver details
-$BASEDIR = $PSScriptRoot + "/web"
-$BINDING = "http://localhost:$(Get-Random -Minimum 4000 -Maximum 10000)/"
-$INDEX = "\index.html"
+# --- Sicherheit ------------------------------------------------------------
+# Jede API-Anfrage muss dieses Token im Header X-ERA-Token mitsenden. Da ein eigener
+# Header einen CORS-Preflight erzwingt (den wir nie beantworten), koennen fremde
+# Webseiten im Browser keine Befehle an diesen Server schicken (CSRF-Schutz).
+$SessionToken = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+$AllowedHosts = @("localhost:$Port", "127.0.0.1:$Port")
 
-# MIME hash table for static content
-$MIMEHASH = @{".avi" = "video/x-msvideo"; ".crt" = "application/x-x509-ca-cert"; ".css" = "text/css"; ".der" = "application/x-x509-ca-cert"; ".doc" = "application/msword"; ".flv" = "video/x-flv"; ".gif" = "image/gif"; ".htm" = "text/html"; ".html" = "text/html"; ".ico" = "image/x-icon"; ".jar" = "application/java-archive"; ".jpeg" = "image/jpeg"; ".jpg" = "image/jpeg"; ".js" = "application/javascript"; ".json" = "application/json"; ".mjs" = "application/javascript"; ".mov" = "video/quicktime"; ".mp3" = "audio/mpeg"; ".mp4" = "video/mp4"; ".mpeg" = "video/mpeg"; ".mpg" = "video/mpeg"; ".pdf" = "application/pdf"; ".pem" = "application/x-x509-ca-cert"; ".pl" = "application/x-perl"; ".png" = "image/png"; ".rss" = "application/rss+xml"; ".shtml" = "text/html"; ".txt" = "text/plain"; ".war" = "application/java-archive"; ".wmv" = "video/x-ms-wmv"; ".xml" = "application/xml"; ".xsl" = "application/xml" }
+$MimeTypes = @{
+    '.html' = 'text/html; charset=utf-8'
+    '.js'   = 'application/javascript; charset=utf-8'
+    '.css'  = 'text/css; charset=utf-8'
+    '.ico'  = 'image/x-icon'
+    '.svg'  = 'image/svg+xml'
+    '.png'  = 'image/png'
+    '.json' = 'application/json; charset=utf-8'
+}
 
-# Result Message Placeholders
-$HTML_SUCCESS = "<div class=`"alert alert-success d-flex align-items-center`" role=`"alert`">{result}</div>"
-$HTML_WARN = "<div class=`"alert alert-warning  d-flex align-items-center`" role=`"alert`">{result}</div>"
+function Send-Response {
+    param($Response, [int]$StatusCode = 200, [string]$ContentType = 'application/json; charset=utf-8', [byte[]]$Body)
+    $Response.StatusCode = $StatusCode
+    $Response.ContentType = $ContentType
+    $Response.Headers.Add('X-Content-Type-Options', 'nosniff')
+    $Response.Headers.Add('X-Frame-Options', 'DENY')
+    $Response.Headers.Add('Cache-Control', 'no-store')
+    $Response.Headers.Add('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+    if ($Body) {
+        $Response.ContentLength64 = $Body.Length
+        $Response.OutputStream.Write($Body, 0, $Body.Length)
+    }
+}
 
-# Starting the powershell webserver
-"$(Get-Date -Format s) Starting Exchange Recipient Admin Webserver at: $($BINDING)"
-$LISTENER = New-Object System.Net.HttpListener
-$LISTENER.Prefixes.Add($BINDING)
-$LISTENER.Start()
-$Error.Clear()
+function Send-Json {
+    param($Response, $Object, [int]$StatusCode = 200)
+    $json = ConvertTo-Json -InputObject $Object -Depth 12 -Compress
+    Send-Response -Response $Response -StatusCode $StatusCode -Body ([Text.Encoding]::UTF8.GetBytes($json))
+}
 
-Start-Process -FilePath $BINDING
+function Read-JsonBody {
+    param($Request)
+    $reader = New-Object System.IO.StreamReader($Request.InputStream, [Text.Encoding]::UTF8)
+    $text = $reader.ReadToEnd()
+    $reader.Close()
+    if ([string]::IsNullOrWhiteSpace($text)) { return @{} }
+    return ConvertTo-EraHashtable (ConvertFrom-Json $text)
+}
 
+function Send-StaticFile {
+    param($Response, [string]$RelativePath)
+
+    if ($RelativePath -eq '/' -or $RelativePath -eq '') { $RelativePath = '/index.html' }
+    $root = [IO.Path]::GetFullPath($WebRoot)
+    $full = [IO.Path]::GetFullPath((Join-Path $root ($RelativePath.TrimStart('/'))))
+    # Path-Traversal verhindern
+    if (-not $full.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $full -PathType Leaf)) {
+        Send-Response -Response $Response -StatusCode 404 -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes('Nicht gefunden'))
+        return
+    }
+    $ext = [IO.Path]::GetExtension($full).ToLower()
+    if (-not $MimeTypes.ContainsKey($ext)) {
+        Send-Response -Response $Response -StatusCode 404 -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes('Nicht gefunden'))
+        return
+    }
+    if ($ext -eq '.html') {
+        $html = [IO.File]::ReadAllText($full, [Text.Encoding]::UTF8).Replace('{{ERA_TOKEN}}', $SessionToken)
+        $bytes = [Text.Encoding]::UTF8.GetBytes($html)
+    }
+    else {
+        $bytes = [IO.File]::ReadAllBytes($full)
+    }
+    Send-Response -Response $Response -ContentType $MimeTypes[$ext] -Body $bytes
+}
+
+# --- Webserver -------------------------------------------------------------
+$Binding = "http://localhost:$Port/"
+$Listener = New-Object System.Net.HttpListener
+$Listener.Prefixes.Add($Binding)
+$Listener.Start()
+
+Write-Host ''
+Write-Host "  Exchange Recipient Admin Center $AppVersion" -ForegroundColor Cyan
+Write-Host "  Modus:   $(if ($Mode -eq 'demo') { 'DEMO (Beispieldaten, keine Aenderungen im AD)' } else { 'LIVE' })"
+Write-Host "  Cmdlets: $count freigegeben"
+Write-Host "  Adresse: $Binding"
+Write-Host '  Beenden: In der Oberflaeche auf "Beenden" klicken oder Strg+C.'
+Write-Host ''
+
+if (-not $NoBrowser) {
+    try { Start-Process $Binding } catch { Write-Warning "Browser konnte nicht geoeffnet werden: $_" }
+}
+
+$StopRequested = $false
 try {
-	"$(Get-Date -Format s) Powershell webserver started."
-	$WEBLOG = "$(Get-Date -Format s) Powershell webserver started.`n"
-	while ($LISTENER.IsListening) {
-		# analyze incoming request
-		$CONTEXT = $LISTENER.GetContext()
-		$REQUEST = $CONTEXT.Request
-		$RESPONSE = $CONTEXT.Response
-		$RESPONSEWRITTEN = $FALSE
+    while ($Listener.IsListening -and -not $StopRequested) {
+        # GetContextAsync + Wait erlaubt Strg+C zwischen den Anfragen
+        $task = $Listener.GetContextAsync()
+        while (-not $task.AsyncWaitHandle.WaitOne(500)) { }
+        $context = $task.GetAwaiter().GetResult()
+        $request = $context.Request
+        $response = $context.Response
+        $path = $request.Url.AbsolutePath
+        $method = $request.HttpMethod
 
-		# log to console
-		"$(Get-Date -Format s) $($REQUEST.RemoteEndPoint.Address.ToString()) $($REQUEST.httpMethod) $($REQUEST.Url.PathAndQuery)"
-		# and in log variable
-		$WEBLOG += "$(Get-Date -Format s) $($REQUEST.RemoteEndPoint.Address.ToString()) $($REQUEST.httpMethod) $($REQUEST.Url.PathAndQuery)`n"
-		$RECEIVED = '{0} {1}' -f $REQUEST.httpMethod, $REQUEST.Url.LocalPath
-		# check for known commands
-		switch ($RECEIVED) {
-			
-			"GET /" { 
-				# Return the dashboard homepage
-				$HTMLRESPONSE = Get-Content -Path "$($BASEDIR)\index.html"
-				break
-			}
+        try {
+            # DNS-Rebinding verhindern: nur localhost als Host akzeptieren
+            $hostHeader = $request.Headers['Host']
+            if ($AllowedHosts -notcontains $hostHeader) {
+                Send-Json $response @{ ok = $false; error = 'Ungueltiger Host.' } 403
+                continue
+            }
 
-			"GET /remotemailboxes" { 
-				# Remote Mailbox Section
-				
-				# Process submitted form
-				if ($REQUEST.Url.Query) {
-					$Table = @{}
-					foreach ($Item in [URI]::UnescapeDataString(($REQUEST.Url.Query.Replace("?", ""))).Split("&")) {
-						$Table.Add($Item.Split("=")[0], $Item.Split("=")[1])
-					}
-					try {
-						$Result = Enable-RemoteMailbox -Identity $Table['username'] -PrimarySMTPAddress "$($Table['primarysmtpaddress_local'])@$($Table['primarysmtpaddress_accepteddomain'])" -RemoteRoutingAddress "$($Table['remoteroutingaddress_local'])@$($Table['remoteroutingaddress_accepteddomain'])"
-						$HTML_RESULT = $HTML_SUCCESS.Replace("{result}", "User $($Table['username']) enabled as Remote Mailbox")
-					}
-					catch {
-						$HTML_RESULT = $HTML_WARN.Replace("{result}", $Error -join "<br />")
-					}
-					
-				}
+            if ($path.StartsWith('/api/')) {
+                if ($request.Headers['X-ERA-Token'] -ne $SessionToken) {
+                    Send-Json $response @{ ok = $false; error = 'Sitzung ungueltig. Bitte Seite neu laden.' } 401
+                    continue
+                }
 
-				# Prepare user list for non-Exchange users
-				$HTMLROWS_USERS = ""
-				foreach ($Item in (Get-User -Filter "RecipientType -eq 'User' -and RecipientTypeDetails -ne 'DisabledUser'" | Where { $_.UserPrincipalName })) {
-					$HTMLROWS_USERS += "`n<option value=`"$($Item.UserPrincipalName)`">$($Item.UserPrincipalName)</option>"
-				}
-
-				# Prepare accepted domain list
-				$HTMLROWS_AD = ""
-				foreach ($Item in (Get-AcceptedDomain)) {
-					
-					if ($Item.Default) {
-						$HTMLROWS_AD += "`n<option selected value=`"$($Item.Name)`">$($Item.DomainName)</option>"
-					}
-					else {
-						$HTMLROWS_AD += "`n<option value=`"$($Item.Name)`">$($Item.DomainName)</option>"
-					}
-				}
-
-				# Prepare remote routing domain list
-				$HTMLROWS_RRA = ""
-				foreach ($Item in (Get-AcceptedDomain)) {
-					
-					if ($Item.DomainName -like "*.mail.onmicrosoft.com") {
-						$HTMLROWS_RRA += "`n<option selected value=`"$($Item.Name)`">$($Item.DomainName)</option>"
-					}
-					else {
-						$HTMLROWS_RRA += "`n<option value=`"$($Item.Name)`">$($Item.DomainName)</option>"
-					}
-				}
-
-				# Return remote mailbox list
-				$HTMLROWS_MBX = ""
-				foreach ($Item in (Get-RemoteMailbox | Select DisplayName, PrimarySMTPAddress, RecipientTypeDetails, WhenChanged)) {
-					$HTMLROWS_MBX += "
-					<tr>
-					<th scope=`"row`">
-					<a href=`"/editremotemailbox?id=$($Item.PrimarySMTPAddress)`">$($Item.DisplayName)</a></th>
-					<td>$($Item.PrimarySMTPAddress)</td>
-					<td>$($Item.RecipientTypeDetails)</td>
-					<td>$($Item.WhenChanged)</td>
-					</tr>";
-				}
-
-				# Create response and replace template placeholders
-				$HTMLRESPONSE = (Get-Content -Path "$($BASEDIR)\remotemailboxes.html").Replace("<!-- {row_mbx} -->", $HTMLROWS_MBX).Replace("<!-- {row_ad} -->", $HTMLROWS_AD).Replace("<!-- {row_user} -->", $HTMLROWS_USERS).Replace("<!-- {row_rra} -->", $HTMLROWS_RRA).Replace("<!-- {result} -->", $HTML_RESULT)
-				break
-			}
-
-			"GET /distributiongroups" { 
-				# Distribution Groups Section
-
-				# Prepare Distibution Group lists split into tabs
-				$HTMLROWS_DL = ""
-				$HTMLROWS_MES = ""
-				foreach ($Item in (Get-DistributionGroup | Select DisplayName, PrimarySMTPAddress, RecipientTypeDetails, WhenCreated)) {
-					if ($Item.RecipientTypeDetails -eq "MailUniversalDistributionGroup") {
-						$HTMLROWS_DL += "
-						<tr>
-						<th scope=`"row`">
-						<a href=`"#`">$($Item.DisplayName)</a></th>
-						<td>$($Item.PrimarySMTPAddress)</td>
-						<td>$($Item.WhenCreated)</td>
-						</tr>";
-					}
-					elseif ($Item.RecipientTypeDetails -eq "MailUniversalSecurityGroup") {
-						$HTMLROWS_MES += "
-						<tr>
-						<th scope=`"row`">
-						<a href=`"#`">$($Item.DisplayName)</a></th>
-						<td>$($Item.PrimarySMTPAddress)</td>
-						<td>$($Item.WhenCreated)</td>
-						</tr>";
-					}
-				}
-
-				# Create response and replace template placeholders
-				$HTMLRESPONSE = (Get-Content -Path "$($BASEDIR)\distributiongroups.html").Replace("<!-- {row_dl} -->", $HTMLROWS_DL).Replace("<!-- {row_mes} -->", $HTMLROWS_MES)
-				break
-			}
-			
-			"GET /contacts" { 
-				# Mail Contacts Section
-
-				# Prepare contacts list
-				$HTMLROWS = ""
-				foreach ($Item in (Get-MailContact | Select DisplayName, PrimarySMTPAddress, RecipientType)) {
-					$HTMLROWS += "
-					<tr>
-					<th scope=`"row`">
-					<a href=`"#`">$($Item.DisplayName)</a></th>
-					<td>$($Item.PrimarySMTPAddress)</td>
-					<td>$($Item.RecipientType)</td>
-					</tr>";
-				}
-
-				# Create response and replace template placeholders
-				$HTMLRESPONSE = (Get-Content -Path "$($BASEDIR)\contacts.html").Replace("<!-- {row} -->", $HTMLROWS)
-				break
-			}
-
-			"GET /emailaddresspolicies" { 
-				# Email Address Policies Section
-
-				# Prepare email address policies list
-				$HTMLROWS = ""
-				foreach ($Item in (Get-EmailAddressPolicy | Select Name, Priority, RecipientFilter)) {
-					$HTMLROWS += "
-					<tr>
-					<th scope=`"row`">
-					<a href=`"#`">$($Item.Name)</a></th>
-					<td>$($Item.Priority)</td>
-					<td>$($Item.RecipientFilter)</td>
-					</tr>";
-				}
-
-				# Create response and replace template placeholders
-				$HTMLRESPONSE = (Get-Content -Path "$($BASEDIR)\emailaddresspolicies.html").Replace("<!-- {row} -->", $HTMLROWS)
-				break
-			}
-
-			"GET /accepteddomains" { 
-				# Accepted Domains section
-
-				# Prepare list of accepted domains
-				$HTMLROWS = ""
-				foreach ($Item in (Get-AcceptedDomain)) {
-					$HTMLROWS += "
-					<tr>
-					<th scope=`"row`">
-					<a href=`"#`">$($Item.Name)</a></th>
-					<td>$($Item.DomainName)</td>
-					<td>$($Item.DomainType)</td>
-					</tr>";
-				}
-
-				# Create response and replace template placeholders
-				$HTMLRESPONSE = (Get-Content -Path "$($BASEDIR)\accepteddomains.html").Replace("<!-- {row} -->", $HTMLROWS)
-				break
-			}
-
-			"GET /exit" { 
-				# Create response preparing for webserver shutdown
-				$HTMLRESPONSE = "<!doctype html><html><body>Please close the browser window</body></html>"
-				break
-			}
-
-			default {	
-					
-				# PowerShell webserver main code - this section should be updated if the main project is
-					
-				# unknown command, check if path to file
- 
-				# create physical path based upon the base dir and url
-				$CHECKDIR = $BASEDIR.TrimEnd("/\") + $REQUEST.Url.LocalPath
-				$CHECKFILE = ""
-				if (Test-Path $CHECKDIR -PathType Container) {
-					# physical path is a directory
-					$INDEX = "/index.html"
-					$CHECKFILE = $CHECKDIR.TrimEnd("/\") + $INDEX
-					if (Test-Path $CHECKFILE -PathType Leaf) {
-						# index file found, path now in $CHECKFILE
-						break
-					}
-					$CHECKFILE = ""
-						
-					if ($CHECKFILE -eq "") {
-						# do not generate directory listing - 404 
-						# no file to serve found, return error
-						$RESPONSE.StatusCode = 404
-						$HTMLRESPONSE = "<!doctype html><html><body>Page $($RECEIVED) not found</body></html>"
-					}
-				}
-				else {
-					# no directory, check for file
-					if (Test-Path $CHECKDIR -PathType Leaf) {
-						# file found, path now in $CHECKFILE
-						$CHECKFILE = $CHECKDIR
-					}
-				}
-
-				if ($CHECKFILE -ne "") {
-					# static content available
-					try {
-						# ... serve static content
-						$BUFFER = [System.IO.File]::ReadAllBytes($CHECKFILE)
-						$RESPONSE.ContentLength64 = $BUFFER.Length
-						$RESPONSE.SendChunked = $FALSE
-						$EXTENSION = [IO.Path]::GetExtension($CHECKFILE)
-						if ($MIMEHASH.ContainsKey($EXTENSION)) {
-							# known mime type for this file's extension available
-							$RESPONSE.ContentType = $MIMEHASH.Item($EXTENSION)
-						}
-						else {
-							# no, serve as binary download
-							$RESPONSE.ContentType = "application/octet-stream"
-							$FILENAME = Split-Path -Leaf $CHECKFILE
-							$RESPONSE.AddHeader("Content-Disposition", "attachment; filename=$FILENAME")
-						}
-						$RESPONSE.AddHeader("Last-Modified", [IO.File]::GetLastWriteTime($CHECKFILE).ToString('r'))
-						$RESPONSE.AddHeader("Server", "Powershell Webserver/1.2 on ")
-						$RESPONSE.OutputStream.Write($BUFFER, 0, $BUFFER.Length)
-						# mark response as already given
-						$RESPONSEWRITTEN = $TRUE
-					}
-					catch {
-						# just ignore. Error handling comes afterwards since not every error throws an exception
-					}
-					if ($Error.Count -gt 0) {
-						# retrieve error message on error
-						$RESULT += "`nError while downloading '$CHECKFILE'`n`n"
-						$RESULT += $Error[0]
-						$Error.Clear()
-					}
-				}
-				else {
-					# no file to serve found, return error
-					if (!(Test-Path $CHECKDIR -PathType Container)) {
-						$RESPONSE.StatusCode = 404
-						$HTMLRESPONSE = "<!doctype html><html><body>Page $($RECEIVED) not found</body></html>"
-					}
-				}
-			}
-		}
-
-		# only send response if not already done
-		if (!$RESPONSEWRITTEN) {
-			# return HTML answer to caller
-			$BUFFER = [Text.Encoding]::UTF8.GetBytes($HTMLRESPONSE)
-			$RESPONSE.ContentLength64 = $BUFFER.Length
-			$RESPONSE.AddHeader("Last-Modified", [DATETIME]::Now.ToString('r'))
-			$RESPONSE.AddHeader("Server", "Powershell Webserver/1.2 on localhost")
-			$RESPONSE.OutputStream.Write($BUFFER, 0, $BUFFER.Length)
-		}
-
-		# and finish answer to client
-		$RESPONSE.Close()
-
-		# If exit was chosen, break out of loop and exit
-		if ($RECEIVED -eq 'GET /exit') {
-			# then break out of while loop
-			"$(Get-Date -Format s) Stopping powershell webserver..."
-			break;
-		}
-	}
+                switch ("$method $path") {
+                    'GET /api/info' {
+                        Send-Json $response @{
+                            ok        = $true
+                            version   = $AppVersion
+                            mode      = $Mode
+                            user      = [Environment]::UserName
+                            computer  = [Environment]::MachineName
+                            psVersion = $PSVersionTable.PSVersion.ToString()
+                            cmdlets   = (Get-EraCatalog)
+                        }
+                    }
+                    'GET /api/commands' {
+                        Send-Json $response @{ ok = $true; commands = (Get-EraCatalog -WithParameters) }
+                    }
+                    'GET /api/command' {
+                        $name = $request.QueryString['name']
+                        try { Send-Json $response @{ ok = $true; command = (Get-EraCommandInfo -Name $name) } }
+                        catch { Send-Json $response @{ ok = $false; error = $_.Exception.Message } 404 }
+                    }
+                    'POST /api/invoke' {
+                        $body = Read-JsonBody $request
+                        $params = @{}
+                        if ($body.ContainsKey('parameters') -and $body.parameters) { $params = $body.parameters }
+                        $select = $null
+                        if ($body.ContainsKey('select') -and $body.select) { $select = [string[]]$body.select }
+                        try {
+                            $result = Invoke-EraCmdlet -Name ([string]$body.cmdlet) -Parameters $params -Select $select
+                            Write-Host "$(Get-Date -Format s) $(if ($result.ok) { 'OK ' } else { 'ERR' }) $($result.command)" -ForegroundColor $(if ($result.ok) { 'Gray' } else { 'Yellow' })
+                            Send-Json $response $result
+                        }
+                        catch {
+                            Send-Json $response @{ ok = $false; error = $_.Exception.Message } 400
+                        }
+                    }
+                    'GET /api/log' {
+                        Send-Json $response @{ ok = $true; entries = (Get-EraCommandLog) }
+                    }
+                    'POST /api/exit' {
+                        Send-Json $response @{ ok = $true }
+                        $StopRequested = $true
+                    }
+                    default {
+                        Send-Json $response @{ ok = $false; error = "Unbekannter Endpunkt $method $path" } 404
+                    }
+                }
+            }
+            elseif ($method -eq 'GET') {
+                Send-StaticFile -Response $response -RelativePath $path
+            }
+            else {
+                Send-Response -Response $response -StatusCode 405 -ContentType 'text/plain' -Body ([Text.Encoding]::UTF8.GetBytes('Methode nicht erlaubt'))
+            }
+        }
+        catch {
+            Write-Warning "Fehler bei $method ${path}: $($_.Exception.Message)"
+            try { Send-Json $response @{ ok = $false; error = $_.Exception.Message } 500 } catch { }
+        }
+        finally {
+            try { $response.Close() } catch { }
+        }
+    }
 }
 finally {
-	# Stop powershell webserver
-	$LISTENER.Stop()
-	$LISTENER.Close()
-	"$(Get-Date -Format s) Powershell webserver stopped."
+    $Listener.Stop()
+    $Listener.Close()
+    Write-Host "$(Get-Date -Format s) Webserver beendet."
 }
