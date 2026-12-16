@@ -1,9 +1,8 @@
 <!doctype html>
-<html lang="de" data-bs-theme="light">
+<html lang="en" data-bs-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="era-token" content="{{ERA_TOKEN}}">
   <title>Exchange Recipient Admin Center</title>
   <link rel="icon" href="favicon.ico">
   <link href="vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
@@ -18,10 +17,14 @@
       <span class="navbar-toggler-icon"></span>
     </button>
     <div class="d-flex align-items-center gap-3 px-3 ms-auto text-white-50 small">
-      <span id="demoBadge" class="badge text-bg-warning d-none" title="Beispieldaten – es wird nichts im Active Directory geändert">DEMO-MODUS</span>
+      <span id="demoBadge" class="badge text-bg-warning d-none" data-i18n="DEMO-MODUS" data-i18n-title="Beispieldaten – es wird nichts im Active Directory geändert">DEMO-MODUS</span>
       <span id="who" class="d-none d-sm-inline"></span>
-      <button id="themeToggle" class="btn btn-sm btn-outline-light border-0" title="Hell/Dunkel umschalten"><i data-feather="moon" class="feather"></i></button>
-      <button id="exitBtn" class="btn btn-sm btn-outline-light"><i data-feather="power" class="feather"></i> Beenden</button>
+      <div class="dropdown">
+        <button id="langToggle" class="btn btn-sm btn-outline-light border-0 dropdown-toggle" data-bs-toggle="dropdown" data-i18n-title="Sprache wechseln"><i data-feather="globe" class="feather"></i> <span id="langLabel">EN</span></button>
+        <ul class="dropdown-menu dropdown-menu-end" id="langMenu"></ul>
+      </div>
+      <button id="themeToggle" class="btn btn-sm btn-outline-light border-0" data-i18n-title="Hell/Dunkel umschalten"><i data-feather="moon" class="feather"></i></button>
+      <button id="exitBtn" class="btn btn-sm btn-outline-light"><i data-feather="power" class="feather"></i> <span data-i18n="Beenden">Beenden</span></button>
     </div>
   </header>
 
@@ -30,7 +33,7 @@
       <nav id="sidebar" class="col-md-3 col-lg-2 d-md-block sidebar collapse">
         <div class="position-sticky sidebar-sticky pt-3">
           <div id="sidebarNav"></div>
-          <div class="sidebar-footer small text-body-tertiary px-3 py-3"><span id="version"></span> · basiert auf ExchangeRecipientAdmin (MIT)</div>
+          <div class="sidebar-footer small text-body-tertiary px-3 py-3"><span id="version"></span> · <span data-i18n="basiert auf ExchangeRecipientAdmin (MIT)"></span></div>
         </div>
       </nav>
       <main id="main" class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
@@ -44,6 +47,7 @@
 
   <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="vendor/feather/feather.min.js"></script>
+  <script src="js/i18n.js"></script>
   <script src="js/config.js"></script>
   <script src="js/app.js"></script>
 </body>

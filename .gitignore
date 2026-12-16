@@ -6,3 +6,4 @@
 Thumbs.db
 # Node (wird nicht mehr benoetigt, Bibliotheken liegen unter web/vendor)
 node_modules/
+logs/

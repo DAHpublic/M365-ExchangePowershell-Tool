@@ -68,7 +68,7 @@
       noun: 'Remote-Postfach',
       icon: 'inbox',
       section: 'Empfänger',
-      description: 'Postfächer in Exchange Online, deren Attribute im lokalen Active Directory gepflegt werden.',
+      description: 'Postfächer in Exchange Online, deren Attribute im lokalen Active Directory gepflegt werden. Postfächer, die auf Cloud-Verwaltung umgestellt wurden (IsExchangeCloudManaged), werden in Exchange Online bearbeitet.',
       cmdlets: { get: 'Get-RemoteMailbox', new: 'New-RemoteMailbox', enable: 'Enable-RemoteMailbox', set: 'Set-RemoteMailbox', disable: 'Disable-RemoteMailbox', remove: 'Remove-RemoteMailbox' },
       columns: [
         { prop: 'DisplayName', label: 'Anzeigename' },
