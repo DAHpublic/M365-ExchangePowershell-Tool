@@ -1,0 +1,63 @@
+name: Test und EXE bauen
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Smoke-Test (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tests\Invoke-SmokeTest.ps1
+
+      - name: API-Test (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tests\Invoke-ApiTest.ps1
+
+      - name: API-Test (PowerShell 7)
+        shell: pwsh
+        run: .\tests\Invoke-ApiTest.ps1
+
+      - name: PS2EXE installieren
+        shell: powershell
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module ps2exe -Scope CurrentUser -Force
+
+      - name: EXE bauen
+        shell: powershell
+        run: .\build\Build-Exe.ps1
+
+      - name: EXE hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: M365ExchangeTool
+          path: |
+            dist/M365ExchangeTool.exe
+            dist/M365ExchangeTool.exe.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: M365ExchangeTool
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" M365ExchangeTool.exe M365ExchangeTool.exe.sha256 --repo "$GITHUB_REPOSITORY" --title "M365 Exchange Tool $GITHUB_REF_NAME" --generate-notes

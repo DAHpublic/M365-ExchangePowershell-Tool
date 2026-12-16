@@ -515,7 +515,13 @@ if (-not $NoBrowser) {
         else { Start-Process $LaunchUrl }
     }
     catch { Write-EraHost "Fenster konnte nicht geoeffnet werden: $_" 'Yellow' }
+    # Uebergibt Edge an eine bereits laufende Instanz, endet der gestartete Prozess sofort.
+    # Dann nicht auf das Prozessende achten, sondern auf das Lebenszeichen der Oberflaeche.
 }
+$AppStarted = Get-Date
+# Ohne Konsole (EXE) muss sich das Tool selbst beenden, wenn die Oberflaeche nicht mehr da ist
+$LastSeen = Get-Date
+$IdleLimitSeconds = 180
 
 $StopRequested = $false
 try {
@@ -524,7 +530,17 @@ try {
         $task = $Listener.GetContextAsync()
         while (-not $task.AsyncWaitHandle.WaitOne(500)) {
             Update-EraCloudState
-            if ($AppProcess -and $AppProcess.HasExited) { $StopRequested = $true; break }
+            if ($AppProcess -and $AppProcess.HasExited) {
+                if (((Get-Date) - $AppStarted).TotalSeconds -lt 8) {
+                    Write-EraHost 'App-Fenster wurde an eine laufende Edge-Instanz uebergeben.' 'Yellow'
+                    $AppProcess = $null
+                }
+                else { $StopRequested = $true; break }
+            }
+            if ($ExeMode -and -not $AppProcess -and ((Get-Date) - $LastSeen).TotalSeconds -gt $IdleLimitSeconds) {
+                Write-EraHost 'Keine Verbindung zur Oberflaeche mehr - Tool wird beendet.'
+                $StopRequested = $true; break
+            }
         }
         if ($StopRequested) { break }
         $context = $task.GetAwaiter().GetResult()
@@ -545,9 +561,13 @@ try {
                     Send-Json $response @{ ok = $false; error = 'Sitzung ungueltig. Bitte das Tool neu starten.' } 401
                     continue
                 }
+                $LastSeen = Get-Date
                 $mode = [string]$request.QueryString['mode']
 
                 switch ("$method $path") {
+                    'GET /api/ping' {
+                        Send-Json $response @{ ok = $true }
+                    }
                     'GET /api/info' {
                         Send-Json $response (Get-EraInfo)
                     }

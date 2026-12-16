@@ -1355,6 +1355,8 @@
       setTimeout(() => window.close(), 400)
     })
     window.addEventListener('hashchange', route)
+    // Lebenszeichen: Ohne Konsole (EXE) beendet sich das Tool, wenn die Oberfläche geschlossen wurde
+    setInterval(() => { api('/api/ping').catch(() => {}) }, 30000)
     route()
   }
 
