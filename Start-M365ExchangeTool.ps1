@@ -45,6 +45,10 @@
 .PARAMETER NoAuditLog
     Kein Audit-Protokoll auf die Festplatte schreiben.
 
+.PARAMETER DisableConsoleInput
+    Sperrt die Eingabe eigener PowerShell-Befehle in der Konsole der Oberflaeche und im
+    PowerShell-Fenster. Die Live-Ansicht der ausgefuehrten Befehle bleibt verfuegbar.
+
 .EXAMPLE
     .\Start-M365ExchangeTool.ps1
 
@@ -63,13 +67,15 @@ param(
     [switch]$DemoMode,
     [string]$AuditLogPath,
     [switch]$NoAuditLog,
+    # Keine frei eingegebenen PowerShell-Befehle zulassen (nur die Oberflaeche)
+    [switch]$DisableConsoleInput,
     # Wird von der EXE gesetzt: keine Konsolenausgabe, eigenes Fenster
     [switch]$ExeMode
 )
 
 $ErrorActionPreference = 'Stop'
 $AppName = 'M365 Exchange Tool'
-$AppVersion = '3.0.0'
+$AppVersion = '3.1.0'
 $WebRoot = Join-Path $PSScriptRoot 'web'
 $CorePath = Join-Path $PSScriptRoot 'lib/ERA.Core.psm1'
 $MaxRequestBytes = 1MB
@@ -255,6 +261,15 @@ function Start-EraCloudConnect {
     $w.Pending = @{ PS = $ps; Handle = $ps.BeginInvoke(); Writer = $writer; OrigOut = $orig; Started = Get-Date }
     $Cloud.state = 'connecting'; $Cloud.method = $method; $Cloud.error = $null; $Cloud.deviceCode = $null; $Cloud.verificationUrl = $null
     Write-EraHost "$(Get-Date -Format s) Anmeldung an Exchange Online gestartet ($method)"
+    $cl = 'Connect-ExchangeOnline -ShowBanner:$false'
+    switch ($method) {
+        'device' { $cl += ' -Device' }
+        'certificate' { $cl += " -AppId '$($o.appId)' -CertificateThumbprint '$($o.thumbprint)' -Organization '$($o.organization)'" }
+        default { if ($o.upn) { $cl += " -UserPrincipalName '$($o.upn)'" }; if ($o.disableWam) { $cl += ' -DisableWAM' } }
+    }
+    if ($o.delegatedOrganization) { $cl += " -DelegatedOrganization '$($o.delegatedOrganization)'" }
+    if ($o.environment -and $o.environment -ne 'O365Default') { $cl += " -ExchangeEnvironmentName $($o.environment)" }
+    $w.Pending.CommandLine = $cl
 }
 
 function Update-EraCloudState {
@@ -285,6 +300,7 @@ function Update-EraCloudState {
         $Cloud.state = 'connected'; $Cloud.account = $res.account; $Cloud.organization = $res.organization; $Cloud.tenantId = $res.tenantId
         $Cloud.cmdletCount = $res.count; $Cloud.connectedAt = (Get-Date).ToString('o'); $Cloud.deviceCode = $null; $Cloud.verificationUrl = $null
         $w.Ready = $true
+        Add-EraTranscript -Mode 'cloud' -Source 'system' -Command $p.CommandLine -Output "Verbunden als $($res.account) ($($res.organization)), $($res.count) Cmdlets verfuegbar" -DurationMs ([long]((Get-Date) - $p.Started).TotalMilliseconds)
         Write-EraHost "$(Get-Date -Format s) Mit Exchange Online verbunden: $($res.account) / $($res.organization) ($($res.count) Cmdlets)"
     }
     catch {
@@ -292,6 +308,7 @@ function Update-EraCloudState {
         while ($e.InnerException) { $e = $e.InnerException }
         $Cloud.state = 'error'; $Cloud.error = $e.Message; $Cloud.deviceCode = $null
         $w.Ready = $false
+        Add-EraTranscript -Mode 'cloud' -Source 'system' -Command $p.CommandLine -Ok $false -ErrorText $e.Message
         Write-EraHost "$(Get-Date -Format s) Anmeldung fehlgeschlagen: $($e.Message)" 'Yellow'
     }
     finally {
@@ -317,6 +334,7 @@ function Stop-EraCloud {
     }
     if ($w.Ready) {
         try { [void](Invoke-EraWorker $w 'Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue; Clear-EraCatalog') } catch { }
+        Add-EraTranscript -Mode 'cloud' -Source 'system' -Command 'Disconnect-ExchangeOnline -Confirm:$false'
     }
     $w.Ready = $false
     $Cloud.state = 'disconnected'; $Cloud.account = $null; $Cloud.organization = $null; $Cloud.tenantId = $null; $Cloud.cmdletCount = 0; $Cloud.error = $null; $Cloud.deviceCode = $null
@@ -338,6 +356,7 @@ else {
     $w.Ready = $true
     $Hybrid.ready = $true
     $Hybrid.cmdletCount = $count
+    Add-EraTranscript -Mode 'hybrid' -Source 'system' -Command "Add-PSSnapin $($Hybrid.snapin)" -Output "$count Cmdlets verfuegbar"
     Write-EraHost "$(Get-Date -Format s) Hybrid-Betrieb gestartet ($count Cmdlets)"
 }
 
@@ -389,6 +408,132 @@ function Write-EraAudit {
         })
     try { [IO.File]::AppendAllText($AuditFile, $line + [Environment]::NewLine, (New-Object Text.UTF8Encoding($false))) }
     catch { Write-EraHost "Audit-Protokoll konnte nicht geschrieben werden: $($_.Exception.Message)" 'Yellow' }
+}
+
+
+# --- PowerShell-Konsole ------------------------------------------------------
+# Jede Aktion der Oberflaeche ist ein PowerShell-Befehl. Alle Befehle (auch lesende) landen
+# hier mit ihrer Ausgabe, damit man in der Konsolenansicht oder im PowerShell-Fenster live
+# mitlesen kann. Die Datei liegt im Benutzerprofil und wird beim Beenden geloescht.
+$Transcript = New-Object System.Collections.ArrayList
+$TranscriptSeq = 0
+$TranscriptMax = 1000
+$ConsoleDir = Join-Path $DataRoot 'console'
+if (-not (Test-Path $ConsoleDir)) { New-Item -ItemType Directory -Path $ConsoleDir -Force | Out-Null }
+$ConsoleFile = Join-Path $ConsoleDir ("session-{0}.log" -f $PID)
+[IO.File]::WriteAllText($ConsoleFile, '', (New-Object Text.UTF8Encoding($false)))
+$ConsoleViewer = Join-Path $PSScriptRoot 'lib/ConsoleViewer.ps1'
+
+function Add-EraTranscript {
+    param([string]$Mode, [string]$Source, [string]$Command, [bool]$Ok = $true, [string]$Output, [string]$ErrorText,
+        [string[]]$Warnings, [long]$DurationMs = 0, [int]$Count = -1)
+    $script:TranscriptSeq++
+    $entry = [ordered]@{
+        seq        = $script:TranscriptSeq
+        time       = (Get-Date).ToString('o')
+        mode       = $Mode
+        source     = $Source
+        command    = $Command
+        ok         = $Ok
+        output     = $Output
+        error      = $ErrorText
+        warnings   = @($Warnings | Where-Object { $_ })
+        durationMs = $DurationMs
+        count      = $Count
+    }
+    [void]$Transcript.Add($entry)
+    while ($Transcript.Count -gt $TranscriptMax) { $Transcript.RemoveAt(0) }
+
+    # Textform fuer das PowerShell-Fenster (Get-Content -Wait)
+    $nl = [Environment]::NewLine
+    $sb = New-Object Text.StringBuilder
+    [void]$sb.Append("PS [$Mode] $((Get-Date).ToString('HH:mm:ss'))> $Command$nl")
+    if ($Output) { foreach ($l in ($Output -split "`r?`n")) { [void]$sb.Append("  $l$nl") } }
+    foreach ($w in $entry.warnings) { [void]$sb.Append("!WARNUNG: $w$nl") }
+    if ($ErrorText) { foreach ($l in ($ErrorText -split "`r?`n")) { [void]$sb.Append("!FEHLER: $l$nl") } }
+    $status = if ($Ok) { 'OK' } else { 'FEHLER' }
+    $meta = @($status)
+    if ($Count -ge 0) { $meta += "$Count Objekt(e)" }
+    if ($DurationMs -gt 0) { $meta += "$DurationMs ms" }
+    $srcText = @{ ui = 'Oberflaeche'; console = 'Eingabe'; system = 'System' }[$Source]
+    $meta += $srcText
+    [void]$sb.Append("# $($meta -join ' | ')$nl$nl")
+    try { [IO.File]::AppendAllText($ConsoleFile, $sb.ToString(), (New-Object Text.UTF8Encoding($false))) } catch { }
+}
+
+function Test-EraReadOnlyCode {
+    <# Grobe Einschaetzung fuer die Rueckfrage: nur lesende Befehle? (keine Sicherheitsgrenze) #>
+    param([string]$Code)
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($Code, [ref]$tokens, [ref]$errors)
+    if ($errors -and $errors.Count) { return @{ parseError = ($errors | ForEach-Object { $_.Message }) -join ' ' } }
+    $names = @($ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+    $safeVerbs = 'Get', 'Test', 'Search', 'Measure', 'Select', 'Where', 'Sort', 'Format', 'Group', 'ForEach', 'Out', 'ConvertTo', 'Compare', 'Write'
+    $safeAliases = '?', '%', 'select', 'where', 'sort', 'ft', 'fl', 'fw', 'measure', 'group', 'foreach', 'gm', 'Get-Member'
+    $risky = @()
+    foreach ($n in $names) {
+        if (-not $n) { $risky += '(dynamischer Befehl)'; continue }
+        if ($safeAliases -contains $n) { continue }
+        if ($n -eq 'Out-File') { $risky += $n; continue }
+        $verb = ($n -split '-', 2)[0]
+        if ($n -like '*-*' -and $safeVerbs -contains $verb) { continue }
+        $risky += $n
+    }
+    # Methodenaufrufe und Zuweisungen an Eigenschaften koennen ebenfalls etwas aendern
+    if (@($ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)).Count) { $risky += '(Methodenaufruf)' }
+    return @{ readOnly = ($risky.Count -eq 0); commands = @($names | Select-Object -Unique); risky = @($risky | Select-Object -Unique) }
+}
+
+function Invoke-EraConsoleCode {
+    <# Fuehrt frei eingegebenen PowerShell-Code im Runspace der Betriebsart aus (globaler Gueltigkeitsbereich,
+       Variablen bleiben wie in einem normalen PowerShell-Fenster erhalten). #>
+    param($Worker, [string]$Code)
+    if ($Worker.Pending) { throw 'Die Anmeldung laeuft noch.' }
+    if (-not $Worker.ConsoleInit) {
+        # Wie in einem normalen PowerShell-Fenster: nicht-terminierende Fehler anzeigen, weiterlaufen
+        [void](Invoke-EraWorker $Worker '$global:ErrorActionPreference = "Continue"')
+        $Worker.ConsoleInit = $true
+    }
+    $ps = [powershell]::Create()
+    $ps.Runspace = $Worker.Runspace
+    [void]$ps.AddScript($Code, $false)
+    $ps.Commands.Commands[0].MergeMyResults([System.Management.Automation.Runspaces.PipelineResultTypes]::Error, [System.Management.Automation.Runspaces.PipelineResultTypes]::Output)
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $ok = $true; $text = ''; $errText = $null; $warnings = @(); $results = @()
+    try {
+        $results = @($ps.Invoke())
+        $warnings = @($ps.Streams.Warning | ForEach-Object { $_.Message })
+        if (@($results | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }).Count) { $ok = $false }
+    }
+    catch {
+        $ok = $false
+        $e = $_.Exception
+        while ($e.InnerException -and $e -is [System.Management.Automation.MethodInvocationException]) { $e = $e.InnerException }
+        $errText = $e.Message
+    }
+    finally { $sw.Stop(); $ps.Dispose() }
+    if ($results.Count) {
+        # Formatieren im selben Runspace, damit die Formatdefinitionen der Module gelten
+        try { $text = [string](Invoke-EraWorker $Worker 'param($o) ($o | Out-String -Width 200).TrimEnd()' @(, $results))[0] }
+        catch { $text = ($results | ForEach-Object { "$_" }) -join [Environment]::NewLine }
+        if ($text.Length -gt 200000) { $text = $text.Substring(0, 200000) + [Environment]::NewLine + '... (Ausgabe gekuerzt)' }
+    }
+    return [ordered]@{ ok = $ok; output = $text; error = $errText; warnings = $warnings; durationMs = $sw.ElapsedMilliseconds; count = $results.Count }
+}
+
+function Open-EraConsoleWindow {
+    if (-not $IsWindowsOS) { throw 'Das PowerShell-Fenster gibt es nur unter Windows.' }
+    $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path $exe)) { $exe = 'powershell.exe' }
+    # Das Token geht per Umgebungsvariable an das Fenster (nicht ueber die Kommandozeile,
+    # die andere Prozesse lesen koennen). Start-Process vererbt die Umgebung.
+    $env:ERA_CONSOLE_TOKEN = $SessionToken
+    try {
+        $argsList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ConsoleViewer`"", '-Path', "`"$ConsoleFile`"", '-Port', $Port, '-ServerPid', $PID)
+        if ($DisableConsoleInput) { $argsList += '-ReadOnly' }
+        [void](Start-Process -FilePath $exe -ArgumentList $argsList -PassThru)
+    }
+    finally { Remove-Item Env:\ERA_CONSOLE_TOKEN -ErrorAction SilentlyContinue }
 }
 
 $MimeTypes = @{
@@ -466,6 +611,7 @@ function Get-EraInfo {
         psVersion   = $PSVersionTable.PSVersion.ToString()
         psEdition   = "$($PSVersionTable.PSEdition)"
         auditLog    = $AuditFile
+        console     = [ordered]@{ input = -not $DisableConsoleInput; window = $IsWindowsOS; lastSeq = $TranscriptSeq }
         cloud       = $Cloud
         hybrid      = $Hybrid
     }
@@ -607,6 +753,8 @@ try {
                             $w = Get-EraReadyWorker $mode
                             $result = (Invoke-EraWorker $w 'param($n, $p, $s) Invoke-EraCmdlet -Name $n -Parameters $p -Select $s' @($cmdlet, $params, $select))[0]
                             Write-EraAudit -Result $result -Cmdlet $cmdlet -Mode $mode
+                            Add-EraTranscript -Mode $mode -Source 'ui' -Command $result.command -Ok ([bool]$result.ok) -Output $result.output -ErrorText $result.error -Warnings $result.warnings -DurationMs $result.durationMs -Count $(if ($result.ok) { @($result.items).Count } else { -1 })
+                            $result.Remove('output')
                             Write-EraHost "$(Get-Date -Format s) [$mode] $(if ($result.ok) { 'OK ' } else { 'ERR' }) $($result.command)" $(if ($result.ok) { 'Gray' } else { 'Yellow' })
                             Send-Json $response $result
                         }
@@ -625,6 +773,40 @@ try {
                         }
                         $entries = @($entries | Sort-Object { $_.time })
                         Send-Json $response @{ ok = $true; entries = $entries }
+                    }
+                    'GET /api/console' {
+                        $since = 0
+                        [void][int]::TryParse([string]$request.QueryString['since'], [ref]$since)
+                        $entries = @($Transcript | Where-Object { $_.seq -gt $since })
+                        Send-Json $response @{ ok = $true; entries = $entries; lastSeq = $TranscriptSeq }
+                    }
+                    'POST /api/console/run' {
+                        $body = Read-JsonBody $request
+                        try {
+                            if ($DisableConsoleInput) { throw 'Die Eingabe eigener Befehle ist deaktiviert (Startparameter -DisableConsoleInput).' }
+                            $code = [string]$body.code
+                            if ([string]::IsNullOrWhiteSpace($code)) { throw 'Kein Befehl angegeben.' }
+                            $mode = [string]$body.mode
+                            if (-not $mode) { $mode = if ($Workers.ContainsKey('cloud') -and $Workers['cloud'].Ready) { 'cloud' } elseif ($Hybrid.ready) { 'hybrid' } else { 'cloud' } }
+                            $w = Get-EraReadyWorker $mode
+                            $check = Test-EraReadOnlyCode $code
+                            if ($check.parseError) { Send-Json $response @{ ok = $false; error = "Syntaxfehler: $($check.parseError)" } 400; break }
+                            if (-not $check.readOnly -and -not $body.confirmed) {
+                                Send-Json $response @{ ok = $false; needsConfirm = $true; risky = $check.risky; mode = $mode }
+                                break
+                            }
+                            $r = Invoke-EraConsoleCode -Worker $w -Code $code
+                            Add-EraTranscript -Mode $mode -Source 'console' -Command $code -Ok $r.ok -Output $r.output -ErrorText $r.error -Warnings $r.warnings -DurationMs $r.durationMs -Count $r.count
+                            if (-not $check.readOnly -or -not $r.ok) { Write-EraAudit -Result @{ ok = $r.ok; command = $code; error = $r.error } -Cmdlet 'console' -Mode $mode -Event 'console' }
+                            Write-EraHost "$(Get-Date -Format s) [$mode] $(if ($r.ok) { 'OK ' } else { 'ERR' }) (Konsole) $code"
+                            $r.mode = $mode
+                            Send-Json $response $r
+                        }
+                        catch { Send-Json $response @{ ok = $false; error = "$_" } 400 }
+                    }
+                    'POST /api/console/open' {
+                        try { Open-EraConsoleWindow; Send-Json $response @{ ok = $true } }
+                        catch { Send-Json $response @{ ok = $false; error = "$_" } 400 }
                     }
                     'POST /api/cloud/connect' {
                         $body = Read-JsonBody $request
@@ -687,6 +869,7 @@ finally {
     # Exchange-Online-Sitzung sauber abmelden (entfernt das Token aus dem Speicher)
     try { Stop-EraCloud } catch { }
     foreach ($w in $Workers.Values) { try { $w.Runspace.Dispose() } catch { } }
+    try { Add-Content -LiteralPath $ConsoleFile -Value '#ENDE' -Encoding UTF8; Start-Sleep -Milliseconds 800; Remove-Item -LiteralPath $ConsoleFile -Force -ErrorAction SilentlyContinue } catch { }
     if ($AppProcess -and -not $AppProcess.HasExited) { try { $AppProcess.CloseMainWindow() | Out-Null } catch { } }
     Write-EraHost "$(Get-Date -Format s) $AppName beendet."
 }

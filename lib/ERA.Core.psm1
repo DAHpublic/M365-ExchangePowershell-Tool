@@ -418,6 +418,12 @@ function Invoke-EraCmdlet {
         $sw.Stop()
         if ($warnVar) { $warnings = @($warnVar | ForEach-Object { [string]$_ }) }
         $items = ConvertTo-EraObject -InputObject $output -Select $Select
+        # Ausgabe so, wie sie in einem PowerShell-Fenster erscheinen wuerde (fuer die Konsolenansicht)
+        $outputText = $null
+        if ($items.Count -gt 0) {
+            try { $outputText = (@($output) | Select-Object -First 50 | Out-String -Width 200).TrimEnd() } catch { $outputText = $null }
+            if ($items.Count -gt 50) { $outputText += [Environment]::NewLine + "... ($($items.Count - 50) weitere)" }
+        }
         $entry.ok = $true
         $entry.count = $items.Count
         $entry.durationMs = $sw.ElapsedMilliseconds
@@ -427,6 +433,7 @@ function Invoke-EraCmdlet {
             warnings   = $warnings
             command    = $commandLine
             durationMs = $sw.ElapsedMilliseconds
+            output     = $outputText
         }
     }
     catch {

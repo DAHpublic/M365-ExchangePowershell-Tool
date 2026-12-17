@@ -709,3 +709,62 @@ body::before {
   :root, [data-bs-theme="light"] { --f-card: rgba(255, 255, 255, .92); }
   [data-bs-theme="dark"] { --f-card: #2b2d33; }
 }
+
+/* ------------------------------------------------------------------ PowerShell-Konsole (Dock)
+ * Zeigt jeden Befehl, den die Oberfläche ausführt, in echter PowerShell-Syntax mit Ausgabe
+ * und nimmt eigene Befehle entgegen. Farben angelehnt an das Windows-Terminal-Schema „Campbell“. */
+.workspace { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.workspace .content-host { flex: 1 1 auto; min-height: 0; }
+.ps-toggle { position: relative; }
+.ps-toggle.active { color: var(--f-accent); background: var(--f-subtle); }
+.ps-badge { position: absolute; top: 2px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--f-accent); color: var(--f-on-accent); font-size: .625rem; font-weight: 600; line-height: 16px; text-align: center; pointer-events: none; }
+
+.ps-dock {
+  --ps-bg: rgba(12, 12, 14, .92); --ps-fg: #cccccc; --ps-dim: #767676; --ps-green: #16c60c; --ps-yellow: #f9f1a5;
+  --ps-red: #e74856; --ps-cyan: #61d6d6; --ps-blue: #3b78ff;
+  position: relative; flex: none; height: var(--ps-h, 300px); min-height: 140px; max-height: 75vh; display: flex; flex-direction: column;
+  border-top: 1px solid var(--g-edge); border-left: 1px solid var(--g-edge);
+  background: var(--g-sheen), var(--f-card); box-shadow: 0 -8px 24px rgba(0, 0, 0, .10);
+  -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur);
+}
+.ps-resize { position: absolute; left: 0; right: 0; top: -4px; height: 8px; cursor: ns-resize; z-index: 2; }
+.ps-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--f-divider); flex: none; }
+.ps-head .ps-title { font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--f-text-2); display: flex; align-items: center; gap: 8px; }
+.ps-head .ps-title .fi { color: var(--f-accent); }
+.ps-head .form-select { width: auto; height: 28px; padding: 0 28px 0 10px; font-size: .75rem; }
+.ps-head .btn-icon { width: 30px; height: 30px; }
+.ps-head .btn { height: 28px; font-size: .75rem; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; }
+.ps-head .btn .fi { width: 16px; height: 16px; vertical-align: 0; }
+.ps-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--ps-bg); color: var(--ps-fg); font-family: var(--f-mono); font-size: .78rem; line-height: 1.45; }
+.ps-log { flex: 1 1 auto; overflow: auto; padding: 10px 14px 4px; }
+.ps-entry { padding: 2px 0 8px; position: relative; }
+.ps-entry:hover .ps-tools { opacity: 1; }
+.ps-tools { position: absolute; right: 0; top: 0; opacity: 0; transition: opacity .15s; display: flex; gap: 2px; }
+.ps-tools button { border: 0; background: rgba(255,255,255,.08); color: var(--ps-fg); border-radius: 4px; width: 24px; height: 22px; display: grid; place-items: center; cursor: pointer; }
+.ps-tools button:hover { background: rgba(255,255,255,.18); }
+.ps-tools .fi { width: 14px; height: 14px; vertical-align: 0; }
+.ps-prompt { color: var(--ps-green); white-space: nowrap; }
+.ps-cmd { color: var(--ps-yellow); white-space: pre-wrap; word-break: break-word; }
+.ps-cmd .ps-param { color: var(--ps-dim); color: #b4b4b4; }
+.ps-cmd .ps-str { color: var(--ps-cyan); }
+.ps-cmd .ps-var { color: #9cdcfe; }
+.ps-out { margin: 2px 0 0; padding: 0; white-space: pre; overflow-x: auto; color: var(--ps-fg); font: inherit; }
+.ps-err { color: var(--ps-red); white-space: pre-wrap; }
+.ps-warn { color: var(--ps-yellow); white-space: pre-wrap; }
+.ps-meta { color: var(--ps-dim); font-size: .7rem; margin-top: 2px; }
+.ps-meta .ps-src { display: inline-block; padding: 0 6px; border-radius: 8px; border: 1px solid rgba(255,255,255,.14); margin-right: 6px; }
+.ps-meta .ps-src.console { color: var(--ps-cyan); border-color: rgba(97,214,214,.4); }
+.ps-meta .ps-src.system { color: var(--ps-blue); border-color: rgba(59,120,255,.45); }
+.ps-meta .ps-bad { color: var(--ps-red); }
+.ps-empty { color: var(--ps-dim); padding: 8px 0; white-space: pre-wrap; }
+.ps-input { display: flex; align-items: flex-start; gap: 8px; padding: 8px 14px 10px; border-top: 1px solid rgba(255,255,255,.08); flex: none; }
+.ps-input .ps-prompt { padding-top: 1px; }
+.ps-input textarea { flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: var(--ps-yellow); font: inherit; padding: 0; min-height: 1.45em; max-height: 9em; caret-color: var(--ps-fg); }
+.ps-input textarea::placeholder { color: var(--ps-dim); }
+.ps-input textarea:disabled { cursor: not-allowed; }
+.ps-input .ps-run { border: 0; background: rgba(255,255,255,.08); color: var(--ps-fg); border-radius: 4px; height: 22px; padding: 0 8px; font-size: .7rem; font-family: var(--f-font); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.ps-input .ps-run:hover { background: rgba(255,255,255,.18); }
+.ps-input .ps-run .fi { width: 14px; height: 14px; vertical-align: 0; }
+.ps-busy { color: var(--ps-dim); }
+.ps-busy::after { content: '…'; animation: pulse 1.2s ease-in-out infinite; }
+@media (max-width: 900px) { .ps-head .ps-hide-sm { display: none; } }

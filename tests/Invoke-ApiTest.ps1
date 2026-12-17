@@ -66,6 +66,35 @@ try {
     Assert 'Connect-ExchangeOnline ist nicht ueber /api/invoke aufrufbar' { Rejected @{ mode = 'cloud'; cmdlet = 'Connect-ExchangeOnline'; parameters = @{} } }
     Assert 'Nachrichtenablaufverfolgung V2' { $r = Api POST '/api/invoke' @{ mode = 'cloud'; cmdlet = 'Get-MessageTraceV2'; parameters = @{ Status = @('Delivered') } }; $r.ok -and $r.items.Count -gt 0 }
 
+    # PowerShell-Konsole: Live-Protokoll und eigene Befehle
+    Assert 'Konsole: Anmeldung und UI-Befehle im Live-Protokoll' {
+        $r = Api GET '/api/console?since=0'
+        $r.ok -and @($r.entries | Where-Object { $_.source -eq 'system' -and $_.command -like 'Connect-ExchangeOnline*' }).Count -eq 1 -and
+            @($r.entries | Where-Object { $_.source -eq 'ui' -and $_.command -like 'Get-EXOMailbox*' -and $_.output }).Count -ge 1
+    }
+    Assert 'Konsole: since liefert nur neue Eintraege' { $a = Api GET '/api/console?since=0'; $b = Api GET "/api/console?since=$($a.lastSeq)"; @($b.entries).Count -eq 0 }
+    Assert 'Konsole: /api/invoke liefert keine Textausgabe mit' { $r = Api POST '/api/invoke' @{ mode = 'cloud'; cmdlet = 'Get-EXOMailbox'; parameters = @{ ResultSize = '3' } }; $r.ok -and -not $r.output }
+    Assert 'Konsole: lesender Befehl mit Pipeline' {
+        $r = Api POST '/api/console/run' @{ mode = 'cloud'; code = 'Get-EXOMailbox -ResultSize Unlimited | Where-Object { $_.Alias -like "a*" } | Select-Object -First 2 Alias' }
+        $r.ok -and $r.output -like '*Alias*' -and $r.count -ge 1
+    }
+    Assert 'Konsole: Variablen bleiben erhalten' {
+        [void](Api POST '/api/console/run' @{ mode = 'cloud'; code = '$x = 41' })
+        $r = Api POST '/api/console/run' @{ mode = 'cloud'; code = '$x + 1' }
+        $r.ok -and $r.output.Trim() -eq '42'
+    }
+    Assert 'Konsole: aendernder Befehl braucht Bestaetigung' {
+        $r = Api POST '/api/console/run' @{ mode = 'cloud'; code = 'Set-Mailbox -Identity info -HiddenFromAddressListsEnabled $true' }
+        -not $r.ok -and $r.needsConfirm -and @($r.risky) -contains 'Set-Mailbox'
+    }
+    Assert 'Konsole: bestaetigt wird ausgefuehrt und protokolliert' {
+        $r = Api POST '/api/console/run' @{ mode = 'cloud'; confirmed = $true; code = 'Set-Mailbox -Identity info -HiddenFromAddressListsEnabled $true' }
+        $l = Api GET '/api/console?since=0'
+        $r.ok -and @($l.entries | Where-Object { $_.source -eq 'console' -and $_.command -like 'Set-Mailbox*' }).Count -eq 1
+    }
+    Assert 'Konsole: Fehler werden gemeldet' { $r = Api POST '/api/console/run' @{ mode = 'cloud'; code = 'Get-Item -LiteralPath /gibt/es/nicht' }; -not $r.ok -and $r.output -like '*gibt*es*nicht*' }
+    Assert 'Konsole: Syntaxfehler' { try { $r = Api POST '/api/console/run' @{ mode = 'cloud'; code = 'Get-Mailbox -Identity (' }; -not $r.ok } catch { [int]$_.Exception.Response.StatusCode -eq 400 } }
+
     $hy = Api POST '/api/hybrid/start'
     Assert 'Hybrid-Betrieb startet' { $hy.ok -and $hy.hybrid.ready }
     Assert 'Hybrid: Get-RemoteMailbox' { $r = Api POST '/api/invoke' @{ mode = 'hybrid'; cmdlet = 'Get-RemoteMailbox'; parameters = @{ ResultSize = 'Unlimited' } }; $r.ok -and $r.items.Count -gt 0 }

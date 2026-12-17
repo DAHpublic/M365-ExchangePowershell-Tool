@@ -29,6 +29,7 @@
         <button type="button" role="radio" data-mode="cloud" id="modeCloud"></button>
         <button type="button" role="radio" data-mode="hybrid" id="modeHybrid"></button>
       </div>
+      <button id="psToggle" class="btn-icon ps-toggle" data-i18n-title="PowerShell-Konsole: ausgeführte Befehle live ansehen und eigene Befehle eingeben (Strg+Ö)"><span data-icon="terminal"></span><span class="ps-badge d-none" id="psBadge"></span></button>
       <div class="dropdown">
         <button id="langToggle" class="btn-icon dropdown-toggle" data-bs-toggle="dropdown" data-i18n-title="Sprache wechseln"><span data-icon="languages"></span></button>
         <ul class="dropdown-menu dropdown-menu-end" id="langMenu"></ul>
@@ -42,10 +43,13 @@
       <div class="sidebar-foot" id="sidebarFoot"></div>
     </nav>
 
-    <div class="content-host" id="contentHost">
-      <main id="main" class="content">
-        <div class="loading"><div class="spinner-border"></div></div>
-      </main>
+    <div class="workspace">
+      <div class="content-host" id="contentHost">
+        <main id="main" class="content">
+          <div class="loading"><div class="spinner-border"></div></div>
+        </main>
+      </div>
+      <section class="ps-dock d-none" id="psDock" aria-label="PowerShell"></section>
     </div>
   </div>
 
@@ -59,5 +63,6 @@
   <script src="js/config-cloud.js"></script>
   <script src="js/app.js"></script>
   <script src="js/cloud.js"></script>
+  <script src="js/psconsole.js"></script>
 </body>
 </html>

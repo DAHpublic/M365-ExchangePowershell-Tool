@@ -33,6 +33,17 @@ Welche Cmdlets angeboten werden, ergibt sich aus Ihrer Sitzung (RBAC): Fehlen Re
 
 Bildet alle Cmdlets des Snap-ins `Microsoft.Exchange.Management.PowerShell.RecipientManagement` ab: Remote-Postfächer, E-Mail-Benutzer, E-Mail-Kontakte, Verteilergruppen mit Mitgliedern, E-Mail-Adressrichtlinien, AD-Benutzer und akzeptierte Domänen.
 
+## PowerShell-Konsole
+
+Die Oberfläche steuert ausschließlich PowerShell: Jede Aktion ist ein Cmdlet-Aufruf in der PowerShell-Sitzung des Tools (Exchange Online bzw. Snap-in). Über das Terminal-Symbol oben rechts (oder `Strg+Ö`) öffnet sich unten die **PowerShell-Konsole**:
+
+- **Live-Ansicht:** jeder ausgeführte Befehl in echter PowerShell-Syntax, mit Ausgabe, Warnungen, Fehlern, Dauer und Herkunft (Oberfläche, eigene Eingabe, System, z. B. `Connect-ExchangeOnline`). Filter, Kopieren als Skript.
+- **Eigene Befehle:** beliebige PowerShell-Befehle inklusive Pipelines und Variablen in derselben Sitzung wie die Oberfläche (gleiche Exchange-Verbindung). Enter führt aus, Umschalt+Enter fügt eine Zeile ein, ↑/↓ blättert im Verlauf. Befehle, die etwas verändern können, fragen vorher nach und landen im Audit-Protokoll.
+- **Echtes PowerShell-Fenster (Windows):** „PowerShell-Fenster öffnen“ startet ein `powershell.exe`-Fenster, das alle Befehle live mitschreibt und ebenfalls eigene Eingaben annimmt (einfach lostippen).
+- Mit dem Startparameter `-DisableConsoleInput` bleibt nur die Live-Ansicht, eigene Eingaben sind gesperrt.
+
+![PowerShell-Konsole](docs/console.png)
+
 ## Voraussetzungen
 
 - Windows 10/11 oder Windows Server mit **Windows PowerShell 5.1** (in Windows enthalten). Für das App-Fenster wird **Microsoft Edge** verwendet; fehlt Edge, öffnet sich der Standardbrowser.
@@ -85,7 +96,7 @@ Install-Module ps2exe -Scope CurrentUser     # einmalig
 - Der Webserver lauscht nur auf `localhost` und läuft mit den Rechten des angemeldeten Benutzers. Anmeldedaten für Exchange Online verarbeitet ausschließlich das Microsoft-Modul (MSAL); das Tool sieht weder Kennwort noch Token.
 - **Sitzungsschlüssel:** 256 Bit aus dem kryptografischen Zufallsgenerator, nur über das URL-Fragment übergeben, im Browser nur im `sessionStorage` gehalten, in konstanter Zeit geprüft.
 - **CSRF und DNS-Rebinding:** Jede API-Anfrage braucht den Header `X-ERA-Token` und `Content-Type: application/json`; der `Host`-Header muss `localhost`/`127.0.0.1` sein.
-- **Keine Code-Ausführung aus Eingaben:** Nur Cmdlets der jeweiligen Quelle sind erlaubt (Whitelist: Exchange-Online-Sitzung bzw. Snap-in), Anmelde-Cmdlets sind ausgenommen. Parameter werden gegen die Metadaten geprüft und per Splatting übergeben, nie als Befehlstext.
+- **Keine Code-Ausführung aus Formulareingaben:** Die Oberfläche ruft nur Cmdlets der jeweiligen Quelle auf (Whitelist: Exchange-Online-Sitzung bzw. Snap-in), Anmelde-Cmdlets sind ausgenommen. Parameter werden gegen die Metadaten geprüft und per Splatting übergeben, nie als Befehlstext. Freien PowerShell-Code gibt es nur bewusst über die Konsole (abschaltbar mit `-DisableConsoleInput`); er ist wie alle Endpunkte an den Sitzungsschlüssel gebunden.
 - **Getrennte Betriebsarten:** Cloud und Hybrid laufen in eigenen Runspaces. Gleichnamige Cmdlets (`Get-User` usw.) können sich nicht überschneiden.
 - **Browser-Härtung:** strenge Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, Permissions-Policy. Alle Ausgaben werden HTML-escaped.
 - **Nachvollziehbarkeit:** Jede Änderung wird mit Betriebsart, Mandant, Konto, Rechner und Befehl ins Audit-Protokoll geschrieben.
@@ -102,11 +113,13 @@ Install-Module ps2exe -Scope CurrentUser     # einmalig
 ```
 Start-M365ExchangeTool.ps1        Einstieg: Webserver, API, je ein Worker-Runspace für Cloud und Hybrid
 lib/ERA.Core.psm1                 Cmdlet-Katalog, Parameterprüfung, Ausführung, Serialisierung
+lib/ConsoleViewer.ps1             Echtes PowerShell-Fenster (Live-Mitschrift und Eingabe)
 demo/MockExchangeOnline.psm1      Attrappe für Exchange Online (Demo-Modus)
 demo/MockRecipientManagement.psm1 Attrappe für das Hybrid-Snap-in (Demo-Modus)
 web/                              Oberfläche (Bootstrap 5.3 im Fluent-Stil, Fluent UI System Icons, ohne Build-Schritt)
 web/js/config.js, config-cloud.js Empfängertypen, Felder und Aktionen je Betriebsart
 web/js/app.js, cloud.js           App-Kern bzw. Seiten des Cloud-Betriebs
+web/js/psconsole.js               PowerShell-Konsole (Dock unten)
 web/js/i18n.js                    Übersetzungen (Englisch Standard, Deutsch als Quelle)
 build/                            EXE-Build (PS2EXE) und App-Symbol
 tests/                            Smoke-Test (Kern) und API-Test (Server, beide Betriebsarten)
