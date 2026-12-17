@@ -92,10 +92,39 @@
       $$('[data-method]', form).forEach(b => b.addEventListener('click', () => {
         method = b.dataset.method
         $$('[data-method]', form).forEach(x => x.classList.toggle('active', x === b))
-        drawFields()
+        animateHeight($('[data-fields]', form), drawFields)
       }))
       $('[data-connect]', form).addEventListener('click', connect)
       form.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') connect() })
+    }
+
+    // Höhenwechsel beim Umschalten der Methode weich animieren statt springen
+    const animateHeight = (el, change) => {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const from = el.getBoundingClientRect().height
+      change()
+      if (reduce) return
+      el.classList.remove('fields-in')
+      void el.offsetWidth
+      el.classList.add('fields-in')
+      el.style.height = 'auto'
+      const to = el.getBoundingClientRect().height
+      if (Math.abs(to - from) < 1) return
+      el.style.overflow = 'hidden'
+      el.style.height = from + 'px'
+      void el.offsetHeight
+      el.style.transition = 'height .32s cubic-bezier(.2, .8, .2, 1)'
+      el.style.height = to + 'px'
+      let finished = false
+      const done = e => {
+        if (finished || (e && e.target !== el)) return
+        finished = true
+        el.style.height = ''
+        el.style.overflow = ''
+        el.style.transition = ''
+      }
+      el.addEventListener('transitionend', done)
+      setTimeout(done, 450)
     }
 
     const drawFields = () => {
