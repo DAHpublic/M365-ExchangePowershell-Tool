@@ -154,6 +154,41 @@
     return `<button class="copy-btn" data-copytext="${esc(text)}" title="${esc(t('Kopieren'))}">${icon('copy')}</button>`
   }
 
+  // Aufklappbare Abschnitte (<details class="form-section">) weich auf- und zuklappen
+  document.addEventListener('click', e => {
+    const summary = e.target.closest('details.form-section > summary')
+    if (!summary) return
+    const d = summary.parentElement
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    e.preventDefault()
+    if (d.dataset.animating) return
+    d.dataset.animating = '1'
+    const closedH = summary.getBoundingClientRect().height + (parseFloat(getComputedStyle(d).paddingTop) || 0) + (parseFloat(getComputedStyle(d).paddingBottom) || 0) + (parseFloat(getComputedStyle(d).borderTopWidth) || 0) + (parseFloat(getComputedStyle(d).borderBottomWidth) || 0)
+    const opening = !d.open
+    const startH = d.getBoundingClientRect().height
+    if (opening) d.open = true
+    d.style.height = 'auto'
+    const endH = opening ? d.getBoundingClientRect().height : closedH
+    d.style.overflow = 'hidden'
+    d.style.height = startH + 'px'
+    void d.offsetHeight
+    d.style.transition = 'height .32s cubic-bezier(.2, .8, .2, 1)'
+    d.style.height = endH + 'px'
+    if (opening) d.classList.add('fs-in')
+    let finished = false
+    const done = ev => {
+      if (finished || (ev && ev.target !== d)) return
+      finished = true
+      if (!opening) d.open = false
+      d.style.height = ''
+      d.style.overflow = ''
+      d.style.transition = ''
+      delete d.dataset.animating
+    }
+    d.addEventListener('transitionend', done)
+    setTimeout(done, 450)
+  })
+
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-copytext]')
     if (b) { e.preventDefault(); e.stopPropagation(); copyText(b.dataset.copytext) }

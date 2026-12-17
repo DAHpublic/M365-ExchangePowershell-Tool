@@ -431,6 +431,8 @@ details.form-section > summary { font-weight: 600; cursor: pointer; font-size: .
 details.form-section > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid var(--f-text-2); border-bottom: 1.5px solid var(--f-text-2); transform: rotate(-45deg); transition: transform .15s; margin: 0 4px 0 2px; }
 details.form-section[open] > summary::before { transform: rotate(45deg); }
 details.form-section > summary::-webkit-details-marker { display: none; }
+details.form-section.fs-in > :not(summary) { animation: fields-in .3s ease-out both; }
+@media (prefers-reduced-motion: reduce) { details.form-section.fs-in > :not(summary) { animation: none; } }
 .param-name { font-family: var(--f-mono); font-size: .6875rem; color: var(--f-text-3); font-weight: normal; margin-left: 4px; }
 
 .cmd-preview { font-family: var(--f-mono); font-size: .75rem; background: #1b1b1f; color: #d6deeb; border-radius: 6px; padding: 10px 12px; white-space: pre-wrap; word-break: break-all; border: 1px solid var(--f-stroke); }
