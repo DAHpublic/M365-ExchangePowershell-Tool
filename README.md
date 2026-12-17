@@ -44,6 +44,16 @@ Die Oberfläche steuert ausschließlich PowerShell: Jede Aktion ist ein Cmdlet-A
 
 ![PowerShell-Konsole](docs/console.png)
 
+## Vorsichtsmodus, Änderungsprüfung und Änderungsprotokoll
+
+Oben rechts sitzen zwei Schalter, die standardmäßig **an** sind (die Einstellung merkt sich das Tool):
+
+- **Vorsicht** (Vorsichtsmodus): Vor jeder Änderung erscheint ein Dialog mit dem Hinweis, dass die produktive Umgebung (Mandant bzw. lokales AD) sofort geändert wird, einer Beschreibung in Klartext und dem PowerShell-Befehl. *Bestätigen* oder *Abbrechen*. Das gilt für Formulare, Schalter, Schaltflächen und für ändernde Befehle in der PowerShell-Konsole.
+- **Prüfen** (Änderungen prüfen): Nach jeder Änderung ruft das Tool den Wert mit dem passenden `Get-`-Cmdlet neu ab und vergleicht ihn. An der Stelle der Änderung erscheint ein Ladekreis, danach ein Haken (bestätigt) oder ein Kreuz (Abweichung, mit Details). Berechtigungen, Gruppenmitglieder, Regeln, neue und entfernte Objekte werden gezielt geprüft. Weicht der Wert ab, wird nach kurzer Wartezeit noch einmal gelesen (Exchange Online übernimmt manche Änderungen verzögert).
+- **Änderungsprotokoll** (Uhr-Symbol oder Seite *Änderungsprotokoll*): kompakte Liste aller Änderungen der Sitzung mit Prüfergebnis, umschaltbar zwischen **Klartext** und **PowerShell**-Befehlen, kopierbar.
+
+![Vorsichtsmodus](docs/careful.png)
+
 ## Voraussetzungen
 
 - Windows 10/11 oder Windows Server mit **Windows PowerShell 5.1** (in Windows enthalten). Für das App-Fenster wird **Microsoft Edge** verwendet; fehlt Edge, öffnet sich der Standardbrowser.
@@ -120,6 +130,7 @@ web/                              Oberfläche (Bootstrap 5.3 im Fluent-Stil, Flu
 web/js/config.js, config-cloud.js Empfängertypen, Felder und Aktionen je Betriebsart
 web/js/app.js, cloud.js           App-Kern bzw. Seiten des Cloud-Betriebs
 web/js/psconsole.js               PowerShell-Konsole (Dock unten)
+web/js/guard.js                   Vorsichtsmodus, Änderungsprüfung, Änderungsprotokoll
 web/js/i18n.js                    Übersetzungen (Englisch Standard, Deutsch als Quelle)
 build/                            EXE-Build (PS2EXE) und App-Symbol
 tests/                            Smoke-Test (Kern) und API-Test (Server, beide Betriebsarten)

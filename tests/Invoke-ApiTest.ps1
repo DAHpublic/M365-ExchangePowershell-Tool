@@ -95,6 +95,27 @@ try {
     Assert 'Konsole: Fehler werden gemeldet' { $r = Api POST '/api/console/run' @{ mode = 'cloud'; code = 'Get-Item -LiteralPath /gibt/es/nicht' }; -not $r.ok -and $r.output -like '*gibt*es*nicht*' }
     Assert 'Konsole: Syntaxfehler' { try { $r = Api POST '/api/console/run' @{ mode = 'cloud'; code = 'Get-Mailbox -Identity (' }; -not $r.ok } catch { [int]$_.Exception.Response.StatusCode -eq 400 } }
 
+    # Aenderungsprotokoll
+    Assert 'Aenderungsprotokoll: UI-Aenderung mit Parametern und ID' {
+        $r = Api POST '/api/invoke' @{ mode = 'cloud'; cmdlet = 'Set-Mailbox'; parameters = @{ Identity = 'info'; CustomAttribute3 = 'x' } }
+        $l = Api GET '/api/changes'
+        $e = @($l.entries | Where-Object { $_.id -eq $r.changeId })
+        $r.ok -and $r.changeId -and $e.Count -eq 1 -and $e[0].cmdlet -eq 'Set-Mailbox' -and $e[0].parameters.CustomAttribute3 -eq 'x' -and $e[0].source -eq 'ui'
+    }
+    Assert 'Aenderungsprotokoll: lesende Befehle erscheinen nicht' { $l = Api GET '/api/changes'; @($l.entries | Where-Object { $_.cmdlet -like 'Get-*' }).Count -eq 0 }
+    Assert 'Aenderungsprotokoll: Kennwoerter maskiert' {
+        $r = Api POST '/api/invoke' @{ mode = 'cloud'; cmdlet = 'New-Mailbox'; parameters = @{ Name = 'Test Maske'; Alias = 'testmaske'; MicrosoftOnlineServicesID = 'testmaske@contoso.com'; Password = 'Geheim123!' } }
+        $l = Api GET '/api/changes'
+        $r.ok -and @($l.entries | Where-Object { $_.cmdlet -eq 'New-Mailbox' -and $_.parameters.Password -eq '***' }).Count -eq 1 -and -not ((ConvertTo-Json $l -Depth 6) -like '*Geheim123*')
+    }
+    Assert 'Aenderungsprotokoll: Pruefergebnis speichern' {
+        $r = Api POST '/api/invoke' @{ mode = 'cloud'; cmdlet = 'Set-Mailbox'; parameters = @{ Identity = 'info'; CustomAttribute4 = 'y' } }
+        [void](Api POST '/api/changes/verify' @{ id = $r.changeId; state = 'ok'; text = 'CustomAttribute4'; label = 'Postfach info: CustomAttribute4 -> y' })
+        $e = @((Api GET '/api/changes').entries | Where-Object { $_.id -eq $r.changeId })[0]
+        $e.verify.state -eq 'ok' -and $e.label -like 'Postfach info*'
+    }
+    Assert 'Aenderungsprotokoll: Konsole erscheint' { $l = Api GET '/api/changes'; @($l.entries | Where-Object { $_.source -eq 'console' -and $_.command -like 'Set-Mailbox*' }).Count -ge 1 }
+
     $hy = Api POST '/api/hybrid/start'
     Assert 'Hybrid-Betrieb startet' { $hy.ok -and $hy.hybrid.ready }
     Assert 'Hybrid: Get-RemoteMailbox' { $r = Api POST '/api/invoke' @{ mode = 'hybrid'; cmdlet = 'Get-RemoteMailbox'; parameters = @{ ResultSize = 'Unlimited' } }; $r.ok -and $r.items.Count -gt 0 }

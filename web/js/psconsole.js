@@ -222,7 +222,8 @@
           text: t('Dieser Befehl kann etwas verändern ({0}). Er wird ohne weitere Rückfrage von PowerShell ausgeführt.', (r.risky || []).join(', ')),
           command: code,
           confirmLabel: t('Ausführen'),
-          danger: true
+          danger: true,
+          production: !!(E.guard && E.guard.careful())
         })
         if (!ok) { $$pending().forEach(x => x.remove()); return }
         r = await send(true)
@@ -231,6 +232,7 @@
       autosize(ta)
       if (!r.ok && r.error && r.output === undefined) E.toast(r.error, 'danger')
       await poll()
+      if (E.guard) E.guard.refreshDrawer()
     } finally {
       $$pending().forEach(x => x.remove())
       ps.busy = false

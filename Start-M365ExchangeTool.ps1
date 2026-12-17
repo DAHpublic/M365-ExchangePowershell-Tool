@@ -75,7 +75,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $AppName = 'M365 Exchange Tool'
-$AppVersion = '3.1.0'
+$AppVersion = '3.2.0'
 $WebRoot = Join-Path $PSScriptRoot 'web'
 $CorePath = Join-Path $PSScriptRoot 'lib/ERA.Core.psm1'
 $MaxRequestBytes = 1MB
@@ -461,6 +461,42 @@ function Add-EraTranscript {
     try { [IO.File]::AppendAllText($ConsoleFile, $sb.ToString(), (New-Object Text.UTF8Encoding($false))) } catch { }
 }
 
+# --- Aenderungsprotokoll ------------------------------------------------------
+# Kompakte Liste aller Aenderungen dieser Sitzung (Oberflaeche und Konsole) mit den Parametern,
+# damit die Oberflaeche sie in Klartext darstellen kann, und dem Ergebnis der Ueberpruefung.
+$ChangeLog = New-Object System.Collections.ArrayList
+
+function Get-EraMaskedParameters {
+    param($Parameters)
+    $copy = [ordered]@{}
+    if ($Parameters -is [System.Collections.IDictionary]) {
+        foreach ($k in $Parameters.Keys) {
+            if ($k -match '(?i)password|kennwort|secret|pin$') { $copy[$k] = '***' } else { $copy[$k] = $Parameters[$k] }
+        }
+    }
+    return $copy
+}
+
+function Add-EraChange {
+    param([string]$Mode, [string]$Source, [string]$Cmdlet, $Parameters, [string]$Command, [bool]$Ok, [string]$ErrorText)
+    $entry = [ordered]@{
+        id         = [guid]::NewGuid().ToString('N').Substring(0, 12)
+        time       = (Get-Date).ToString('o')
+        mode       = $Mode
+        source     = $Source
+        cmdlet     = $Cmdlet
+        parameters = (Get-EraMaskedParameters $Parameters)
+        command    = $Command
+        ok         = $Ok
+        error      = $ErrorText
+        verify     = $null
+        label      = $null
+    }
+    [void]$ChangeLog.Add($entry)
+    while ($ChangeLog.Count -gt 1000) { $ChangeLog.RemoveAt(0) }
+    return $entry.id
+}
+
 function Test-EraReadOnlyCode {
     <# Grobe Einschaetzung fuer die Rueckfrage: nur lesende Befehle? (keine Sicherheitsgrenze) #>
     param([string]$Code)
@@ -755,6 +791,9 @@ try {
                             Write-EraAudit -Result $result -Cmdlet $cmdlet -Mode $mode
                             Add-EraTranscript -Mode $mode -Source 'ui' -Command $result.command -Ok ([bool]$result.ok) -Output $result.output -ErrorText $result.error -Warnings $result.warnings -DurationMs $result.durationMs -Count $(if ($result.ok) { @($result.items).Count } else { -1 })
                             $result.Remove('output')
+                            if ($cmdlet -notmatch '^(Get|Test|Search)-') {
+                                $result.changeId = Add-EraChange -Mode $mode -Source 'ui' -Cmdlet $cmdlet -Parameters $params -Command $result.command -Ok ([bool]$result.ok) -ErrorText $result.error
+                            }
                             Write-EraHost "$(Get-Date -Format s) [$mode] $(if ($result.ok) { 'OK ' } else { 'ERR' }) $($result.command)" $(if ($result.ok) { 'Gray' } else { 'Yellow' })
                             Send-Json $response $result
                         }
@@ -797,12 +836,26 @@ try {
                             }
                             $r = Invoke-EraConsoleCode -Worker $w -Code $code
                             Add-EraTranscript -Mode $mode -Source 'console' -Command $code -Ok $r.ok -Output $r.output -ErrorText $r.error -Warnings $r.warnings -DurationMs $r.durationMs -Count $r.count
+                            if (-not $check.readOnly) { [void](Add-EraChange -Mode $mode -Source 'console' -Cmdlet $null -Parameters $null -Command $code -Ok $r.ok -ErrorText $(if ($r.error) { $r.error } elseif (-not $r.ok) { ($r.output -split "`n" | Select-Object -First 1) } else { $null })) }
                             if (-not $check.readOnly -or -not $r.ok) { Write-EraAudit -Result @{ ok = $r.ok; command = $code; error = $r.error } -Cmdlet 'console' -Mode $mode -Event 'console' }
                             Write-EraHost "$(Get-Date -Format s) [$mode] $(if ($r.ok) { 'OK ' } else { 'ERR' }) (Konsole) $code"
                             $r.mode = $mode
                             Send-Json $response $r
                         }
                         catch { Send-Json $response @{ ok = $false; error = "$_" } 400 }
+                    }
+                    'GET /api/changes' {
+                        Send-Json $response @{ ok = $true; entries = @($ChangeLog) }
+                    }
+                    'POST /api/changes/verify' {
+                        $body = Read-JsonBody $request
+                        $entry = $ChangeLog | Where-Object { $_.id -eq [string]$body.id } | Select-Object -First 1
+                        if ($entry -and [string]$body.state -in @('ok', 'fail', 'unknown', 'skipped')) {
+                            $entry.verify = [ordered]@{ state = [string]$body.state; text = [string]$body.text }
+                            if ($body.label) { $entry.label = ([string]$body.label).Substring(0, [Math]::Min(500, ([string]$body.label).Length)) }
+                            Send-Json $response @{ ok = $true }
+                        }
+                        else { Send-Json $response @{ ok = $false; error = 'Unbekannter Eintrag.' } 404 }
                     }
                     'POST /api/console/open' {
                         try { Open-EraConsoleWindow; Send-Json $response @{ ok = $true } }

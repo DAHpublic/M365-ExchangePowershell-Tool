@@ -29,6 +29,11 @@
         <button type="button" role="radio" data-mode="cloud" id="modeCloud"></button>
         <button type="button" role="radio" data-mode="hybrid" id="modeHybrid"></button>
       </div>
+      <div class="toggle-group" role="group" data-i18n-title="Schutzfunktionen">
+        <button type="button" id="carefulBtn" class="tg-btn"></button>
+        <button type="button" id="verifyBtn" class="tg-btn"></button>
+      </div>
+      <button id="changesBtn" class="btn-icon" data-i18n-title="Änderungsprotokoll"><span data-icon="history"></span></button>
       <button id="psToggle" class="btn-icon ps-toggle" data-i18n-title="PowerShell-Konsole: ausgeführte Befehle live ansehen und eigene Befehle eingeben (Strg+Ö)"><span data-icon="terminal"></span><span class="ps-badge d-none" id="psBadge"></span></button>
       <div class="dropdown">
         <button id="langToggle" class="btn-icon dropdown-toggle" data-bs-toggle="dropdown" data-i18n-title="Sprache wechseln"><span data-icon="languages"></span></button>
@@ -63,6 +68,7 @@
   <script src="js/config-cloud.js"></script>
   <script src="js/app.js"></script>
   <script src="js/cloud.js"></script>
+  <script src="js/guard.js"></script>
   <script src="js/psconsole.js"></script>
 </body>
 </html>

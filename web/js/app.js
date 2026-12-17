@@ -180,8 +180,30 @@
     return data
   }
 
-  async function invoke (cmdlet, parameters, select, mode) {
+  function rawInvoke (cmdlet, parameters, select, mode) {
     return api('/api/invoke', { method: 'POST', body: { mode: mode || state.mode, cmdlet, parameters: parameters || {}, select } })
+  }
+
+  // Alle Aufrufe laufen hierüber. Ändernde Cmdlets gehen durch guard.js (Vorsichtsmodus,
+  // Überprüfung, Änderungsprotokoll). opts.confirmed: Rückfrage wurde schon gezeigt.
+  async function invoke (cmdlet, parameters, select, mode, opts) {
+    if (ERA.guard && ERA.guard.isChange(cmdlet)) return ERA.guard.invoke(rawInvoke, cmdlet, parameters || {}, select, mode, opts || {})
+    const r = await rawInvoke(cmdlet, parameters, select, mode)
+    // Namen zu GUIDs merken, damit Rückfragen und Protokoll lesbar bleiben
+    if (r && r.ok && Array.isArray(r.items)) {
+      r.items.forEach(o => {
+        const name = o && (o.DisplayName || o.Name)
+        if (!name) return
+        ;['Guid', 'ExternalDirectoryObjectId', 'Identity', 'DistinguishedName'].forEach(k => { if (o[k] && typeof o[k] === 'string') nameCache.set(o[k].toLowerCase(), name) })
+      })
+      while (nameCache.size > 20000) nameCache.delete(nameCache.keys().next().value)
+    }
+    return r
+  }
+  const nameCache = new Map()
+  function displayName (id) {
+    if (id === null || id === undefined) return ''
+    return nameCache.get(String(id).toLowerCase()) || String(id)
   }
 
   async function getMeta (cmdlet) {
@@ -233,6 +255,11 @@
   }
 
   function resultMessage (r, successText) {
+    if (r.cancelled) { toast(t('Abgebrochen – es wurde nichts geändert.'), 'secondary'); return }
+    if (r.ok && r.verify && r.verify.state === 'fail') {
+      toast(t('Ausgeführt, aber die Überprüfung zeigt eine Abweichung: {0}', r.verify.text), 'danger', r.command)
+      return
+    }
     if (r.ok) {
       toast(successText, 'success', r.command)
       ;(r.warnings || []).forEach(w => toast(w, 'warning'))
@@ -254,12 +281,12 @@
     return { el, modal }
   }
 
-  function confirmDialog ({ title, text, command, confirmLabel, danger }) {
+  function confirmDialog ({ title, text, command, confirmLabel, danger, production }) {
     return new Promise(resolve => {
       const { el, modal } = showModal({
         title,
         size: '',
-        body: `<p class="mb-3">${esc(text)}</p>${command ? `<div class="cmd-preview">${esc(command)}</div>` : ''}`,
+        body: `${production ? ERA.guard.productionNote() : ''}<p class="mb-3">${esc(text)}</p>${command ? `<div class="cmd-preview">${esc(command)}</div>` : ''}`,
         footer: `<button class="btn btn-default" data-bs-dismiss="modal">${t('Abbrechen')}</button>
           <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-confirm>${esc(confirmLabel || t('Ausführen'))}</button>`
       })
@@ -307,8 +334,9 @@
   async function confirmAndRun ({ cmdlet, params, title, text, confirmLabel, danger, success, onDone }) {
     let meta = null
     try { meta = await getMeta(cmdlet) } catch (e) { }
-    if (!await confirmDialog({ title, text, command: commandLine(cmdlet, params, meta), confirmLabel, danger })) return null
-    const r = await invoke(cmdlet, params).catch(e => ({ ok: false, error: e.message }))
+    const careful = !!(ERA.guard && ERA.guard.careful() && ERA.guard.isChange(cmdlet))
+    if (!await confirmDialog({ title, text, command: commandLine(cmdlet, params, meta), confirmLabel, danger, production: careful })) return null
+    const r = await invoke(cmdlet, params, undefined, undefined, { confirmed: true }).catch(e => ({ ok: false, error: e.message }))
     resultMessage(r, success || t('Erfolgreich ausgeführt.'))
     if (r.ok && onDone) onDone(r)
     return r
@@ -579,9 +607,10 @@
       const btn = $('[data-submit]', el)
       btn.disabled = true
       btn.insertAdjacentHTML('afterbegin', '<span class="spinner-border spinner-border-sm"></span>')
-      const r = await invoke(opts.cmdlet, p).catch(e => ({ ok: false, error: e.message }))
+      const r = await invoke(opts.cmdlet, p, undefined, undefined, { indicator: $('.modal-footer', el) }).catch(e => ({ ok: false, error: e.message }))
       btn.disabled = false
       const sp = $('.spinner-border', btn); if (sp) sp.remove()
+      if (r.cancelled) return
       if (r.ok) {
         modal.hide()
         resultMessage(r, opts.successText || t('Erfolgreich ausgeführt.'))
@@ -636,7 +665,7 @@
     const ready = modeReady()
     if (!ready) {
       nav.innerHTML = state.mode === 'cloud'
-        ? navLink('#/', 'plug', t('Verbinden')) + `<div class="nav-caption">${t('Werkzeuge')}</div>` + navLink('#/log', 'history', t('Protokoll'))
+        ? navLink('#/', 'plug', t('Verbinden')) + `<div class="nav-caption">${t('Werkzeuge')}</div>` + navLink('#/log', 'history', t('Änderungsprotokoll'))
         : navLink('#/', 'home', t('Übersicht'))
       setActiveNav(location.hash || '#/')
       renderSidebarFoot()
@@ -652,7 +681,7 @@
     sections.forEach(s => {
       html += `<div class="nav-caption">${esc(t(s.name))}</div>` + s.items.map(i => navLink(i.href, i.icon, i.label)).join('')
     })
-    html += `<div class="nav-caption">${t('Werkzeuge')}</div>` + navLink('#/console', 'terminal', t('Alle Cmdlets')) + navLink('#/log', 'history', t('Protokoll'))
+    html += `<div class="nav-caption">${t('Werkzeuge')}</div>` + navLink('#/console', 'terminal', t('Alle Cmdlets')) + navLink('#/log', 'history', t('Änderungsprotokoll'))
     if (state.mode === 'cloud') html += `<a class="nav-item-f" href="https://admin.exchange.microsoft.com/" target="_blank" rel="noopener">${icon('external-link')}<span class="nav-label">Exchange Admin Center</span></a>`
     nav.innerHTML = html
     setActiveNav(location.hash || '#/')
@@ -1240,30 +1269,6 @@
     $('[data-copyjson]', main).addEventListener('click', () => { if (lastJson) copyText(lastJson) })
   }
 
-  // ---------------------------------------------------------------- Seite: Protokoll
-  async function renderLog (main) {
-    main.innerHTML = pageHeader(t('Protokoll'), t('Alle ändernden Befehle dieser Sitzung (und fehlgeschlagene Abfragen). Dauerhaft protokolliert wird zusätzlich im Audit-Protokoll: {0}', state.info.auditLog ? `<span class="mono">${esc(state.info.auditLog)}</span>` : t('aus')),
-      `<button class="btn btn-default" data-copyall>${icon('copy')} ${t('Als Skript kopieren')}</button><button class="btn-icon" data-refresh title="${t('Aktualisieren')}">${icon('refresh-cw')}</button>`) +
-      `<div class="card-f"><div class="table-scroll"><table class="table-f"><thead><tr><th>${t('Zeit')}</th><th>${t('Modus')}</th><th>${t('Status')}</th><th>${t('Befehl')}</th><th>${t('Dauer')}</th></tr></thead><tbody data-rows></tbody></table></div></div>`
-    let entries = []
-    const load = async () => {
-      const r = await api('/api/log')
-      entries = (r.entries || []).slice().reverse()
-      $('[data-rows]', main).innerHTML = entries.length ? entries.map(e => `<tr><td class="text-nowrap small">${formatValue(e.time, 'date')}</td>
-        <td>${e.mode === 'cloud' ? chip(t('Cloud'), 'accent', 'cloud') : chip(t('Hybrid'), '', 'server')}</td>
-        <td>${e.ok ? chip('OK', 'success') : chip(t('Fehler'), 'danger')}</td>
-        <td><div class="mono text-break">${esc(e.command)}</div>${e.error ? `<div class="small text-danger">${esc(e.error)}</div>` : ''}</td>
-        <td class="small text-nowrap">${e.durationMs} ms</td></tr>`).join('')
-        : `<tr><td colspan="5">${emptyState('history', t('Noch keine Einträge'), t('Hier erscheinen alle Änderungen, die Sie in dieser Sitzung vornehmen.'))}</td></tr>`
-    }
-    $('[data-refresh]', main).addEventListener('click', load)
-    $('[data-copyall]', main).addEventListener('click', () => {
-      const lines = entries.slice().reverse().filter(e => e.ok && e.mode === state.mode).map(e => e.command)
-      copyText('# M365 Exchange Tool - ' + t('Protokoll') + '\n' + cfg().logHeader + '\n\n' + lines.join('\n'))
-    })
-    load()
-  }
-
   // ---------------------------------------------------------------- Router
   async function route () {
     const hash = location.hash || '#/'
@@ -1272,7 +1277,7 @@
     const parts = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent)
     $('#contentHost').scrollTo(0, 0)
     try {
-      if (parts[0] === 'log') return await renderLog(main)
+      if (parts[0] === 'log') return await ERA.guard.renderLogPage(main)
       const ready = await ensureModeReady(main)
       if (!ready) {
         if (state.mode === 'cloud') return ERA.pages.connect(main)
@@ -1363,8 +1368,8 @@
   // Öffentliche Schnittstelle für cloud.js
   const ERA = window.ERA = {
     state, cfg, has, typeById, identityOf, $, $$, esc, icon, avatar, chip, yesNo, formatValue, formatBytes, parseBytes, fmtDate, relTime, dash,
-    api, invoke, getMeta, loadDomains, refreshInfo, loadCatalog, toast, resultMessage, showModal, confirmDialog, promptDialog, confirmAndRun, run,
-    commandLine, openCmdletForm, openTypeForm, pageHeader, loadingHtml, emptyState, heroHtml, detailActions, propsCard, allPropsCard, bindPropFilter,
+    api, invoke, rawInvoke, displayName, getMeta, loadDomains, refreshInfo, loadCatalog, toast, resultMessage, showModal, confirmDialog, promptDialog, confirmAndRun, run,
+    commandLine, findParam, openCmdletForm, openTypeForm, pageHeader, loadingHtml, emptyState, heroHtml, detailActions, propsCard, allPropsCard, bindPropFilter,
     pivot, renderAddresses, memberTable, quickActionsHtml, bindQuick, recentLog, copyBtn, debounce, updateChrome, route, modeReady,
     pages: {},
     detailRenderers: {},
