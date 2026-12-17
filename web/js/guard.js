@@ -170,28 +170,58 @@
   }
 
   // ---------------------------------------------------------------- Prüf-Indikator
+  // Nur ein Symbol, das über der Seite schwebt (position: fixed) und dem Bedienelement folgt.
+  // So verschiebt es nichts im Layout und übersteht auch ein Neuladen der Ansicht.
+  // Nach 5 Sekunden blendet es langsam aus, nach 10 Sekunden ist es weg.
   function makeIndicator (host) {
     const el = document.createElement('span')
     el.className = 'verify-ind busy'
     el.setAttribute('role', 'status')
-    el.innerHTML = `<span class="vi-spin"></span><span class="vi-text">${esc(t('Wird überprüft …'))}</span>`
-    if (host && host.classList && host.classList.contains('modal-footer')) host.insertBefore(el, host.firstChild)
-    else if (host && host.isConnected) {
-      const anchor = host.closest('.form-check') || host
-      if (anchor.tagName === 'BUTTON' || anchor.tagName === 'SELECT' || anchor.tagName === 'A') { el.classList.add('compact'); anchor.insertAdjacentElement('afterend', el) } else anchor.appendChild(el)
+    el.setAttribute('aria-label', t('Wird überprüft …'))
+    el.title = t('Wird überprüft …')
+    el.innerHTML = '<span class="vi-spin"></span>'
+    let anchor = null
+    let selector = null
+    if (host && host.classList && host.classList.contains('modal-footer')) {
+      el.classList.add('in-footer')
+      host.insertBefore(el, host.firstChild)
     } else {
-      el.classList.add('floating')
+      anchor = host && host.isConnected ? (host.closest('.form-check') ? host.closest('.form-check').querySelector('.form-check-input') || host : host) : null
+      // Merkmal, um das Element nach einem Neuladen der Ansicht wiederzufinden
+      if (anchor) {
+        const attr = Array.from(anchor.attributes).find(a => a.name.startsWith('data-') || a.name === 'id')
+        if (attr) selector = `${anchor.tagName.toLowerCase()}[${attr.name}="${CSS.escape(attr.value)}"]`
+      }
+      el.classList.add(anchor ? 'pinned' : 'floating')
       document.body.appendChild(el)
     }
+    let last = null
+    let alive = true
+    let missing = 0
+    window.addEventListener('hashchange', () => { if (el.classList.contains('pinned')) { alive = false; el.remove() } }, { once: true })
+    const place = () => {
+      if (!alive || !el.classList.contains('pinned')) return
+      if ((!anchor || !anchor.isConnected) && selector) anchor = document.querySelector(selector)
+      if (anchor && anchor.isConnected) {
+        const r = anchor.getBoundingClientRect()
+        if (r.width || r.height) { last = { x: r.right + 10, y: r.top + r.height / 2 }; missing = 0 }
+      } else if (++missing > 90) { alive = false; el.remove(); return }
+      if (last) { el.style.left = last.x + 'px'; el.style.top = last.y + 'px' }
+      requestAnimationFrame(place)
+    }
+    place()
     return {
       set (state, text) {
         el.className = el.className.replace(/\b(busy|ok|fail|unknown)\b/g, '').trim() + ' ' + state
         const ic = { ok: 'check-circle:filled', fail: 'dismiss-circle:filled', unknown: 'info' }[state]
         const label = { ok: t('Überprüft'), fail: t('Abweichung'), unknown: t('Nicht prüfbar') }[state]
-        el.innerHTML = `${icon(ic)}<span class="vi-text">${esc(label)}</span>`
-        el.title = text || label
-      },
-      remove (ms) { setTimeout(() => { el.classList.add('fade'); setTimeout(() => el.remove(), 400) }, ms) }
+        el.innerHTML = icon(ic)
+        el.title = label + (text ? ': ' + text : '')
+        el.setAttribute('aria-label', el.title)
+        // Sichtbar 5 s, dann 5 s langsam ausblenden
+        el.classList.add('vi-fadeout')
+        setTimeout(() => { alive = false; el.remove() }, 10000)
+      }
     }
   }
 
@@ -386,8 +416,7 @@
     r.verify = v
     if (r.changeId) await api('/api/changes/verify', { method: 'POST', body: { id: r.changeId, state: v.state, text: v.text, label: describe(cmdlet, params) } }).catch(() => {})
     // Ergebnis kurz stehen lassen, bevor die Ansicht neu geladen wird
-    await sleep(v.state === 'ok' ? 900 : 1400)
-    ind.remove(v.state === 'fail' ? 6000 : 1500)
+    await sleep(400)
     E.guard.refreshDrawer()
     return r
   }

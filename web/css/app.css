@@ -781,21 +781,22 @@ body::before {
 @media (max-width: 1280px) { .tg-label { display: none; } .tg-btn { padding: 0 8px; } }
 #changesBtn.active { color: var(--f-accent); background: var(--f-subtle); }
 
-/* Prüf-Indikator: Ladekreis -> Haken / Kreuz */
-.verify-ind { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; color: var(--f-text-2); margin: 0 8px; vertical-align: middle; transition: opacity .4s; white-space: nowrap; }
-.verify-ind .fi { width: 18px; height: 18px; vertical-align: 0; }
-.verify-ind.compact .vi-text { display: none; }
-.verify-ind .vi-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--f-accent-medium); border-top-color: var(--f-accent); animation: vi-rot .8s linear infinite; flex: none; }
+/* Prüf-Indikator: Ladekreis -> Haken / Kreuz (nur Symbol, schwebt neben dem Bedienelement,
+   verschiebt nichts; nach 5 s langsames Ausblenden, nach 10 s weg) */
+.verify-ind { display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--f-text-2); pointer-events: auto; }
+.verify-ind .fi { width: 20px; height: 20px; vertical-align: 0; }
+.verify-ind.pinned { position: fixed; z-index: 1030; transform: translateY(-50%); }
+.verify-ind.floating { position: fixed; right: 24px; bottom: 24px; z-index: 2100; width: 36px; height: 36px; border-radius: 50%; background: var(--g-sheen), var(--f-card); border: 1px solid var(--g-edge); box-shadow: var(--f-shadow-flyout); }
+.verify-ind.in-footer { margin-right: auto; }
+.verify-ind .vi-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--f-accent-medium); border-top-color: var(--f-accent); animation: vi-rot .8s linear infinite; }
 @keyframes vi-rot { to { transform: rotate(360deg); } }
 .verify-ind.ok { color: var(--f-success); }
 .verify-ind.fail { color: var(--f-danger); }
 .verify-ind.unknown { color: var(--f-text-3); }
 .verify-ind.ok .fi, .verify-ind.fail .fi { animation: vi-pop .28s ease-out; }
 @keyframes vi-pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-.verify-ind.fade { opacity: 0; }
-.verify-ind.floating { position: fixed; right: 24px; bottom: 24px; z-index: 2100; padding: 8px 14px; border-radius: 10px; background: var(--g-sheen), var(--f-card); border: 1px solid var(--g-edge); box-shadow: var(--f-shadow-flyout); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); }
-.form-check .verify-ind { margin-left: 10px; }
-.modal-footer .verify-ind { margin-right: auto; margin-left: 0; font-size: .8125rem; }
+.verify-ind.vi-fadeout { animation: vi-fade 10s linear forwards; }
+@keyframes vi-fade { 0%, 50% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .verify-ind .vi-spin { animation-duration: 2s; } .verify-ind .fi { animation: none; } }
 
 /* Bestätigungsdialog des Vorsichtsmodus (liegt über offenen Formularen) */
