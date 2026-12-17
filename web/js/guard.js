@@ -204,7 +204,18 @@
       if ((!anchor || !anchor.isConnected) && selector) anchor = document.querySelector(selector)
       if (anchor && anchor.isConnected) {
         const r = anchor.getBoundingClientRect()
-        if (r.width || r.height) { last = { x: r.right + 10, y: r.top + r.height / 2 }; missing = 0 }
+        if (r.width || r.height) {
+          // Genau mittig zwischen Bedienelement und rechtem Rand der Karte (Innenkante)
+          const zone = anchor.closest('.card-f, .modal-content, .conn-card')
+          let x = r.right + 18
+          if (zone) {
+            const z = zone.getBoundingClientRect()
+            const edge = z.right - (parseFloat(getComputedStyle(zone).borderRightWidth) || 0)
+            if (edge - r.right >= 22) x = (r.right + edge) / 2
+          }
+          last = { x, y: r.top + r.height / 2 }
+          missing = 0
+        }
       } else if (++missing > 90) { alive = false; el.remove(); return }
       if (last) { el.style.left = last.x + 'px'; el.style.top = last.y + 'px' }
       requestAnimationFrame(place)

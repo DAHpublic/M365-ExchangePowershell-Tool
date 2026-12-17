@@ -785,7 +785,7 @@ body::before {
    verschiebt nichts; nach 5 s langsames Ausblenden, nach 10 s weg) */
 .verify-ind { display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--f-text-2); pointer-events: auto; }
 .verify-ind .fi { width: 20px; height: 20px; vertical-align: 0; }
-.verify-ind.pinned { position: fixed; z-index: 1030; transform: translateY(-50%); }
+.verify-ind.pinned { position: fixed; z-index: 1030; transform: translate(-50%, -50%); }
 .verify-ind.floating { position: fixed; right: 24px; bottom: 24px; z-index: 2100; width: 36px; height: 36px; border-radius: 50%; background: var(--g-sheen), var(--f-card); border: 1px solid var(--g-edge); box-shadow: var(--f-shadow-flyout); }
 .verify-ind.in-footer { margin-right: auto; }
 .verify-ind .vi-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--f-accent-medium); border-top-color: var(--f-accent); animation: vi-rot .8s linear infinite; }
